@@ -1,0 +1,1 @@
+{"name":"xmas-wish-tree","private":true,"type":"module","scripts":{"test":"node --test tests/*.test.mjs","test:browser":"node tests/browser.mjs","check":"node --check app.js && node --check legacy.js && node --check crypto.js && node --check cloud.js && node --check merge.js && node --check verify.js"},"devDependencies":{"@electric-sql/pglite":"0.3.14","playwright":"1.57.0"}}

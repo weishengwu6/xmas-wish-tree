@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+import {randomSecret,b64} from '../crypto.js';
+// Executes production SQL in embedded PostgreSQL. Supabase's auth/storage schemas
+// are fixtures. All application functions, including SHA-256, run unchanged.
+test('database permissions, quotas, recovery, revocation and stale writes',async t=>{
+ const db=new PGlite();
+ try{
+ await db.exec(`create role anon;create role authenticated;create schema auth;create schema storage;create schema extensions;
+ create table auth.users(id uuid primary key);
+ create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+ create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+ create table storage.objects(id uuid,bucket_id text);alter table storage.objects enable row level security;
+ `);
+ const sql=await readFile(new URL('../supabase/schema.sql',import.meta.url),'utf8');
+ await db.exec(sql);
+ const owner=crypto.randomUUID(),viewer=crypto.randomUUID(),editor=crypto.randomUUID(),outsider=crypto.randomUUID(),id=crypto.randomUUID();
+ for(const u of [owner,viewer,editor,outsider])await db.query('insert into auth.users values($1)',[u]);
+ const call=async(u,op,p={})=>{
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[u||'']);await db.exec('set role authenticated');
+  try{return (await db.query('select public.tree_api($1,$2::jsonb) as r',[op,JSON.stringify(p)])).rows[0].r;}finally{await db.exec('reset role');}
+ };
+ const box=n=>({iv:b64(new Uint8Array(12)),data:b64(new Uint8Array(n))});
+ const payload={content:box(24),photos:[]},recovery=randomSecret(),viewToken=randomSecret(),editToken=randomSecret();
+ await t.test('owner creates tree; unrelated identity cannot read or list it',async()=>{
+  assert.deepEqual(await call(owner,'create',{id,recovery,payload}),{revision:0});
+  assert.match((await call(outsider,'get',{id})).error,/权限/);assert.deepEqual(await call(outsider,'list'),[]);
+  assert.equal((await call(owner,'get',{id})).role,'owner');
+ });
+ await t.test('RLS enabled and direct table read/write forbidden',async()=>{
+  const rows=(await db.query("select relrowsecurity from pg_class where oid in ('public.trees'::regclass,'public.tree_photos'::regclass,'public.tree_members'::regclass,'public.tree_shares'::regclass)")).rows;
+  assert.ok(rows.every(r=>r.relrowsecurity));await db.exec('set role authenticated');
+  await assert.rejects(db.query('select * from public.trees'),/permission denied/);
+  await assert.rejects(db.query('delete from public.trees'),/permission denied/);await db.exec('reset role');
+ });
+ await t.test('viewer can redeem but cannot save, share, rotate, delete or access other trees',async()=>{
+  await call(owner,'share',{id,token:viewToken,role:'view'});assert.equal((await call(viewer,'join',{id,token:viewToken})).role,'view');
+  assert.equal((await call(viewer,'get',{id})).role,'view');
+  for(const op of ['save','share','rotate','delete','revoke'])assert.ok((await call(viewer,op,{id,revision:0,payload,token:randomSecret(),recovery:randomSecret()})).error,op);
+ });
+ await t.test('editor saves; stale revision rejected atomically',async()=>{
+  await call(owner,'share',{id,token:editToken,role:'edit'});await call(editor,'join',{id,token:editToken});
+  assert.equal((await call(editor,'save',{id,revision:0,payload})).revision,1);
+  assert.match((await call(editor,'save',{id,revision:0,payload})).error,/版本冲突/);
+ });
+ await t.test('malicious requests cannot exceed 10 photos or 100KB + tag or spoof retained slots',async()=>{
+  const photo=i=>({id:''+i,box:box(32)});
+  assert.match((await call(editor,'save',{id,revision:1,payload:{...payload,photos:Array.from({length:11},(_,i)=>photo(i))}})).error,/10/);
+  assert.match((await call(editor,'save',{id,revision:1,payload:{...payload,photos:[{id:'p',box:box(102417)}]}})).error,/100 KB/);
+  assert.match((await call(editor,'save',{id,revision:1,payload:{...payload,photos:[{id:'p',unchanged:true}]}})).error,/引用不存在/);
+  const good={...payload,photos:[photo(0)]};assert.equal((await call(editor,'save',{id,revision:1,payload:good})).revision,2);
+  assert.equal((await call(editor,'save',{id,revision:2,payload:{...payload,photos:[{id:'0',unchanged:true}]}})).revision,3);
+  assert.equal((await call(owner,'get',{id})).payload.photos.length,1);
+ });
+ await t.test('revocation blocks existing membership and re-redemption',async()=>{
+  const shares=await call(owner,'shares',{id});await call(owner,'revoke',{id,share:shares.find(x=>x.role==='view').id});
+  assert.ok((await call(viewer,'get',{id})).error);assert.ok((await call(viewer,'join',{id,token:viewToken})).error);
+ });
+ await t.test('recovery transfers management, consumes old token and removes invitations',async()=>{
+  const next=randomSecret();assert.ok((await call(outsider,'recover',{id,token:randomSecret(),next})).error);
+  assert.equal((await call(outsider,'recover',{id,token:recovery,next})).ok,true);
+  assert.ok((await call(owner,'get',{id})).error);assert.ok((await call(editor,'get',{id})).error);
+  assert.ok((await call(owner,'recover',{id,token:recovery,next:randomSecret()})).error);
+  assert.equal((await call(outsider,'get',{id})).role,'owner');
+ });
+ await t.test('owner rotation invalidates all old invitations and revision',async()=>{
+  await call(outsider,'share',{id,token:viewToken,role:'view'});await call(viewer,'join',{id,token:viewToken});
+  assert.equal((await call(outsider,'rotate',{id,revision:3,payload,recovery:randomSecret()})).revision,4);
+  assert.ok((await call(viewer,'get',{id})).error);assert.ok((await call(viewer,'join',{id,token:viewToken})).error);
+ });
+ await t.test('max three trees, global quota, pause and deletion accounting',async()=>{
+  for(let i=0;i<2;i++)assert.equal((await call(outsider,'create',{id:crypto.randomUUID(),recovery:randomSecret(),payload})).revision,0);
+  assert.match((await call(outsider,'create',{id:crypto.randomUUID(),recovery:randomSecret(),payload})).error,/3/);
+  await db.exec('update private.limits set db_ceiling=used_bytes');
+  assert.match((await call(owner,'create',{id:crypto.randomUUID(),recovery:randomSecret(),payload})).error,/容量/);
+  const before=(await db.query('select used_bytes from private.limits')).rows[0].used_bytes;
+  assert.equal((await call(outsider,'delete',{id})).ok,true);const after=(await db.query('select used_bytes from private.limits')).rows[0].used_bytes;assert.ok(Number(after)<Number(before));
+ });
+ await t.test('failed capability guesses consume rate budget; private bucket closed',async()=>{
+  for(let i=0;i<40;i++)await call(editor,'join',{id,token:randomSecret()});assert.match((await call(editor,'join',{id,token:randomSecret()})).error,/频繁/);
+  assert.equal((await db.query("select public from storage.buckets where id='tree-photos'")).rows[0].public,false);
+  assert.equal((await db.query("select count(*)::int n from pg_policies where schemaname='storage' and permissive='PERMISSIVE'")).rows[0].n,0);
+ });
+ }finally{await db.close();}
+});
