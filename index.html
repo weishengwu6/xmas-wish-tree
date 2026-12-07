@@ -112,6 +112,27 @@
     50%      { opacity: .9; }
   }
 
+  /* ---------- 屏幕提示条（错误诊断） ---------- */
+  .toast {
+    position: fixed;
+    bottom: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 40;
+    display: none;
+    max-width: 86vw;
+    padding: 9px 18px;
+    color: #fff;
+    font-size: 13px;
+    line-height: 1.5;
+    text-align: center;
+    background: rgba(0, 0, 0, .78);
+    border: 1px solid rgba(255, 255, 255, .25);
+    border-radius: 999px;
+    backdrop-filter: blur(4px);
+    pointer-events: none;
+  }
+
   /* ---------- 工具栏 ---------- */
   .toolbar {
     position: fixed;
@@ -251,6 +272,7 @@
   <canvas id="fx"></canvas>
   <button class="music-btn" id="musicBtn">🎵 播放音乐</button>
   <div class="hint">✨ 用左侧按钮把礼物和照片挂上树 · 点击夜空放烟花 ✨</div>
+  <div class="toast" id="toast"></div>
 
   <div class="toolbar">
     <button id="btnGift">🎁 挂礼物</button>
@@ -710,14 +732,20 @@
   })();
 
   // ---------- 全局点击：按模式分流 ----------
-  addEventListener("click", (e) => {
-    if (e.target.closest(".music-btn, .toolbar, .overlay, .lightbox")) return;  // UI 控件自行处理
-    if (!musicOn) startMusic();  // 首次点击顺便启动背景音乐（浏览器要求用户交互后才能出声）
+  // 兼容触摸：微信等内核在 canvas 等非按钮元素上可能只发 touch 事件不发 click，
+  // 因此 touchend 为主、click 兜底，用时间戳去重防止一次点按触发两次。
+  let lastTouchAt = 0;
 
+  function tapTargetIsUI(e) {
+    return e.target.closest(".music-btn, .toolbar, .overlay, .lightbox");
+  }
+
+  function routeTap(cx, cy) {
+    if (!musicOn) startMusic();
     const rect = tc.getBoundingClientRect();
     // 显示尺寸可能被缩放，换算回 380×460 逻辑坐标
-    const lx = (e.clientX - rect.left) * (TW / rect.width);
-    const ly = (e.clientY - rect.top) * (TH / rect.height);
+    const lx = (cx - rect.left) * (TW / rect.width);
+    const ly = (cy - rect.top) * (TH / rect.height);
     const inTree = lx >= 0 && lx <= TW && ly >= 0 && ly <= TH;
 
     // 放置模式：把礼物/照片挂到点击位置
@@ -738,8 +766,41 @@
         return;
       }
     }
-    launchRocket(e.clientX, e.clientY);
+    launchRocket(cx, cy);
+  }
+
+  addEventListener("touchend", (e) => {
+    if (tapTargetIsUI(e)) return;
+    if (e.touches.length > 0) return;              // 多指或滚动中，不处理
+    lastTouchAt = Date.now();
+    const t = e.changedTouches[0];
+    try {
+      routeTap(t.clientX, t.clientY);
+    } catch (err) {
+      showToast("出错了：" + err.message);
+    }
+    e.preventDefault();                            // 阻止合成 click，避免重复处理
+  }, { passive: false });
+
+  addEventListener("click", (e) => {
+    if (tapTargetIsUI(e)) return;
+    if (Date.now() - lastTouchAt < 800) return;   // 触摸已处理过，跳过合成 click
+    try {
+      routeTap(e.clientX, e.clientY);
+    } catch (err) {
+      showToast("出错了：" + err.message);
+    }
   });
+
+  // ---------- 屏幕错误提示（诊断用） ----------
+  let toastTimer = null;
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.style.display = "block";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.style.display = "none"; }, 2600);
+  }
 
   // ================= 对话框 / 工具栏 / 灯箱 =================
   const overlay = document.getElementById("overlay");
