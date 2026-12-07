@@ -277,7 +277,6 @@
   <div class="toolbar">
     <button id="btnGift">🎁 挂礼物</button>
     <button id="btnPhoto">📷 挂照片</button>
-    <button id="btnShare">🔗 一键分享</button>
     <button id="btnManage">🗑 管理</button>
     <button id="btnExport">📤 导出树</button>
     <button id="btnImport">📥 导入树</button>
@@ -962,12 +961,11 @@
   });
 
   // ================= 导出 / 导入（跨设备分享整棵树） =================
-  // 桌面端：文件下载/选择文件；移动端（微信等内核拦截 blob 下载）：
-  // 导出走系统分享或剪贴板文本，导入走粘贴文本。
+  // 导出：把 JSON 复制到剪贴板；导入：优先直接读剪贴板。
+  // 数据始终只在双方设备间传递，不经过任何服务器。
   const btnExport = document.getElementById("btnExport");
   const btnImport = document.getElementById("btnImport");
   const importInput = document.getElementById("importInput");
-  const isCoarse = matchMedia("(pointer: coarse)").matches;   // 触摸设备
 
   function buildPayload() {
     return JSON.stringify({
@@ -976,10 +974,6 @@
       exportedAt: new Date().toISOString(),
       items: hangItems,
     });
-  }
-  function payloadFileName() {
-    const d = new Date();
-    return `圣诞愿望树-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}.json`;
   }
 
   // 复制到剪贴板：优先 Clipboard API，失败回退 execCommand
@@ -1008,46 +1002,16 @@
       return;
     }
     const json = buildPayload();
-
-    // 桌面端：直接下载文件
-    if (!isCoarse) {
-      const blob = new Blob([json], { type: "application/json" });
-      const a = document.createElement("a");
-      a.download = payloadFileName();
-      a.href = URL.createObjectURL(blob);
-      a.click();
-      URL.revokeObjectURL(a.href);
-      showDialog({
-        title: "📤 导出成功",
-        msg: `已导出 ${hangItems.length} 个挂件（礼物 + 照片）。\n\n把这个 .json 文件发给对方，\nTA 点「📥 导入树」选择这个文件即可看到你的整棵树。`,
-        okText: "好的", hideCancel: true,
-      });
-      return;
-    }
-
-    // 移动端①：系统分享（能直接以文件形式发给微信好友）
-    try {
-      const file = new File([json], payloadFileName(), { type: "application/json" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: "圣诞愿望树" });
-        showDialog({ title: "📤 已分享", msg: "对方收到文件后，打开页面点「📥 导入树 → 选择文件」即可。", okText: "好的", hideCancel: true });
-        return;
-      }
-    } catch (e) {
-      if (e && e.name === "AbortError") return;   // 用户主动取消分享
-    }
-
-    // 移动端②：复制到剪贴板，粘贴发给对方
     const ok = await copyText(json);
     if (ok) {
       showDialog({
-        title: "📤 导出成功",
-        msg: `${hangItems.length} 个挂件的内容已复制到剪贴板。\n\n去微信粘贴发给对方；\nTA 点「📥 导入树」选择「粘贴导入」即可还原你的整棵树。`,
+        title: "📤 已复制到剪贴板",
+        msg: `${hangItems.length} 个挂件（礼物 + 照片）的内容已复制。\n\n去微信粘贴发给TA；\nTA 打开页面点「📥 导入树」，会自动读取剪贴板导入。`,
         okText: "好的", hideCancel: true,
       });
       return;
     }
-    // 移动端③：兜底，展示文本供手动全选复制
+    // 兜底：复制失败时展示全文供手动复制
     showDialog({
       title: "📤 导出（手动复制）",
       msg: "自动复制失败，请长按下面内容全选复制：",
@@ -1055,9 +1019,27 @@
     });
   });
 
-  btnImport.addEventListener("click", () => {
-    if (isCoarse) openPasteImport();
-    else importInput.click();
+  // 导入：先尝试直接读剪贴板（需要浏览器授权，HTTPS 下可用）
+  btnImport.addEventListener("click", async () => {
+    let text = "";
+    try {
+      text = await navigator.clipboard.readText();
+    } catch (e) {
+      text = "";   // 读剪贴板失败/无权限 → 走粘贴导入
+    }
+    if (text && text.trim()) {
+      // 剪贴板里有内容：确认是树数据就直接导入
+      let looksLikeTree = false;
+      try {
+        const data = JSON.parse(text);
+        const items = Array.isArray(data) ? data : data.items;
+        looksLikeTree = Array.isArray(items) && items.length > 0 &&
+          items.every((x) => x && (x.kind === "gift" || x.kind === "photo"));
+      } catch (e) { /* 不是 JSON，走粘贴导入 */ }
+      if (looksLikeTree) { await applyImportText(text); return; }
+    }
+    // 剪贴板为空或不是树数据 → 手动粘贴/选文件
+    openPasteImport();
   });
 
   // 移动端：粘贴文本导入
@@ -1117,122 +1099,6 @@
     showDialog({ title: "✅ 导入成功", msg: `树上现在有 ${hangItems.length} 个挂件，快去看看吧！`, okText: "去看看", hideCancel: true });
   }
 
-  // ================= 一键分享链接（把整棵树编进 URL） =================
-  // 点一下生成带数据的链接：对方打开自动弹「导入确认」。
-  // 礼物全部携带；照片逐张试装，超过长度上限的舍弃（可用导出/导入补全）。
-  const btnShare = document.getElementById("btnShare");
-  const SHARE_LIMIT = 48000;   // 编码后字符上限，约 48KB，保证链接能发能开
-
-  function b64urlEncode(str) {
-    const bytes = new TextEncoder().encode(str);
-    let bin = "";
-    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-  function b64urlDecode(s) {
-    s = s.replace(/-/g, "+").replace(/_/g, "/");
-    while (s.length % 4) s += "=";
-    const bin = atob(s);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new TextDecoder().decode(bytes);
-  }
-
-  // 照片压小再进链接（320px / 质量0.6），控制链接体积
-  function shrinkForLink(dataUrl) {
-    return new Promise((resolve) => {
-      const im = new Image();
-      im.onload = () => {
-        const scale = Math.min(1, 320 / Math.max(im.width, im.height));
-        const w = Math.max(1, Math.round(im.width * scale));
-        const h = Math.max(1, Math.round(im.height * scale));
-        const c = document.createElement("canvas");
-        c.width = w; c.height = h;
-        c.getContext("2d").drawImage(im, 0, 0, w, h);
-        resolve(c.toDataURL("image/jpeg", 0.6));
-      };
-      im.onerror = () => resolve(dataUrl);
-      im.src = dataUrl;
-    });
-  }
-
-  async function buildSharePayload() {
-    const out = hangItems.filter((x) => x.kind === "gift").map((x) => ({ ...x }));
-    const photos = hangItems.filter((x) => x.kind === "photo");
-    let dropped = 0, over = false;
-    for (const p of photos) {
-      if (over) { dropped++; continue; }
-      const cand = { ...p, img: await shrinkForLink(p.img) };
-      if (b64urlEncode(JSON.stringify(out.concat([cand]))).length > SHARE_LIMIT) {
-        over = true; dropped++; continue;
-      }
-      out.push(cand);
-    }
-    return { items: out, dropped };
-  }
-
-  btnShare.addEventListener("click", async () => {
-    if (!hangItems.length) {
-      showDialog({ title: "树上还是空的", msg: "先挂上礼物或照片，再分享给TA吧。", okText: "知道了", hideCancel: true });
-      return;
-    }
-    const { items, dropped } = await buildSharePayload();
-    const url = location.origin + location.pathname + location.search + "#s=" + b64urlEncode(JSON.stringify(items));
-
-    // ① 系统分享面板（部分浏览器/内核支持）
-    let viaShare = false;
-    if (navigator.share) {
-      try {
-        await navigator.share({ url, title: "🎄 我们的圣诞愿望树" });
-        viaShare = true;
-      } catch (e) {
-        if (e && e.name === "AbortError") return;   // 用户取消
-      }
-    }
-    // ② 复制剪贴板
-    const copied = viaShare ? true : await copyText(url);
-
-    const photoCount = items.filter((x) => x.kind === "photo").length;
-    const giftCount = items.length - photoCount;
-    showDialog({
-      title: viaShare ? "🔗 已分享" : copied ? "🔗 链接已复制" : "🔗 分享链接",
-      msg: (viaShare ? "已通过系统面板分享。\n\n" :
-            copied ? "去微信粘贴发给TA；\nTA 打开链接会自动弹出导入确认。\n\n" :
-                     "自动复制失败，长按下面内容全选复制：\n\n") +
-        `链接包含 ${giftCount} 份礼物、${photoCount} 张照片。` +
-        (dropped ? `\n另有 ${dropped} 张照片太大没进链接（需要完整内容用「导出树」）。` : ""),
-      input: viaShare ? null : url,
-      okText: "关闭", hideCancel: true,
-    });
-  });
-
-  // ================= 打开分享链接时自动提示导入 =================
-  (function checkShareHash() {
-    const m = location.hash.match(/^#s=(.+)$/);
-    if (!m) return;
-    let items;
-    try { items = JSON.parse(b64urlDecode(m[1])); }
-    catch (e) { return; }
-    if (!Array.isArray(items) || !items.length ||
-        !items.every((x) => x && (x.kind === "gift" || x.kind === "photo"))) return;
-    showDialog({
-      title: "🎄 好友分享的树",
-      msg: `链接里带有 ${items.length} 个挂件（礼物 + 照片）。\n\n导入会替换当前树的内容，要导入吗？`,
-      okText: "导入", cancelText: "不导入",
-    }).then((ok) => {
-      // 无论导不导入都清掉 hash，刷新不再重复弹
-      history.replaceState(null, "", location.pathname + location.search);
-      if (!ok) return;
-      for (const it of items) {
-        it.id = it.kind[0] + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      }
-      hangItems = items;
-      photoImgs.clear();
-      saveItems();
-      setPlaceMode(null);
-      showDialog({ title: "✅ 导入成功", msg: `树上现在有 ${hangItems.length} 个挂件，快去看看吧！`, okText: "去看看", hideCancel: true });
-    });
-  })();
 </script>
 
 <script>
