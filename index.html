@@ -961,73 +961,160 @@
   });
 
   // ================= 导出 / 导入（跨设备分享整棵树） =================
+  // 桌面端：文件下载/选择文件；移动端（微信等内核拦截 blob 下载）：
+  // 导出走系统分享或剪贴板文本，导入走粘贴文本。
   const btnExport = document.getElementById("btnExport");
   const btnImport = document.getElementById("btnImport");
   const importInput = document.getElementById("importInput");
+  const isCoarse = matchMedia("(pointer: coarse)").matches;   // 触摸设备
 
-  btnExport.addEventListener("click", () => {
-    if (!hangItems.length) {
-      showDialog({ title: "树上还没有礼物和照片", okText: "知道了", hideCancel: true });
-      return;
-    }
-    const payload = {
+  function buildPayload() {
+    return JSON.stringify({
       app: "xmas-wish-tree",
       version: 1,
       exportedAt: new Date().toISOString(),
       items: hangItems,
-    };
-    const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
-    const a = document.createElement("a");
+    });
+  }
+  function payloadFileName() {
     const d = new Date();
-    a.download = `圣诞愿望树-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}.json`;
-    a.href = URL.createObjectURL(blob);
-    a.click();
-    URL.revokeObjectURL(a.href);
+    return `圣诞愿望树-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}.json`;
+  }
+
+  // 复制到剪贴板：优先 Clipboard API，失败回退 execCommand
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (e2) { ok = false; }
+      ta.remove();
+      return ok;
+    }
+  }
+
+  btnExport.addEventListener("click", async () => {
+    if (!hangItems.length) {
+      showDialog({ title: "树上还没有礼物和照片", okText: "知道了", hideCancel: true });
+      return;
+    }
+    const json = buildPayload();
+
+    // 桌面端：直接下载文件
+    if (!isCoarse) {
+      const blob = new Blob([json], { type: "application/json" });
+      const a = document.createElement("a");
+      a.download = payloadFileName();
+      a.href = URL.createObjectURL(blob);
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showDialog({
+        title: "📤 导出成功",
+        msg: `已导出 ${hangItems.length} 个挂件（礼物 + 照片）。\n\n把这个 .json 文件发给对方，\nTA 点「📥 导入树」选择这个文件即可看到你的整棵树。`,
+        okText: "好的", hideCancel: true,
+      });
+      return;
+    }
+
+    // 移动端①：系统分享（能直接以文件形式发给微信好友）
+    try {
+      const file = new File([json], payloadFileName(), { type: "application/json" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "圣诞愿望树" });
+        showDialog({ title: "📤 已分享", msg: "对方收到文件后，打开页面点「📥 导入树 → 选择文件」即可。", okText: "好的", hideCancel: true });
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return;   // 用户主动取消分享
+    }
+
+    // 移动端②：复制到剪贴板，粘贴发给对方
+    const ok = await copyText(json);
+    if (ok) {
+      showDialog({
+        title: "📤 导出成功",
+        msg: `${hangItems.length} 个挂件的内容已复制到剪贴板。\n\n去微信粘贴发给对方；\nTA 点「📥 导入树」选择「粘贴导入」即可还原你的整棵树。`,
+        okText: "好的", hideCancel: true,
+      });
+      return;
+    }
+    // 移动端③：兜底，展示文本供手动全选复制
     showDialog({
-      title: "📤 导出成功",
-      msg: `已导出 ${hangItems.length} 个挂件（礼物 + 照片）。\n\n把这个 .json 文件发给对方，\nTA 点「📥 导入树」选择这个文件即可看到你的整棵树。`,
-      okText: "好的", hideCancel: true,
+      title: "📤 导出（手动复制）",
+      msg: "自动复制失败，请长按下面内容全选复制：",
+      input: json, okText: "关闭", hideCancel: true,
     });
   });
 
-  btnImport.addEventListener("click", () => importInput.click());
+  btnImport.addEventListener("click", () => {
+    if (isCoarse) openPasteImport();
+    else importInput.click();
+  });
+
+  // 移动端：粘贴文本导入
+  async function openPasteImport() {
+    const v = await showDialog({
+      title: "📥 粘贴导入",
+      msg: "把对方发来的树文件内容长按全选复制，粘贴到这里，再点「粘贴导入」。\n（也可以点「选择文件」从手机文件里导入）",
+      input: "",
+      placeholder: "在这里粘贴 JSON 内容",
+      okText: "粘贴导入",
+      cancelText: "选择文件",
+    });
+    if (v === null) { importInput.click(); return; }   // 取消 → 转文件选择
+    if (!v) return;
+    await applyImportText(v);
+  }
+
   importInput.addEventListener("change", () => {
     const f = importInput.files[0];
     importInput.value = "";
     if (!f) return;
     const reader = new FileReader();
-    reader.onload = async () => {
-      let data;
-      try { data = JSON.parse(reader.result); }
-      catch (e) {
-        showDialog({ title: "❌ 导入失败", msg: "文件格式不正确，请选择导出的 .json 文件。", okText: "知道了", hideCancel: true });
-        return;
-      }
-      const items = Array.isArray(data) ? data : data.items;
-      if (!Array.isArray(items) || !items.every((x) => x && (x.kind === "gift" || x.kind === "photo"))) {
-        showDialog({ title: "❌ 导入失败", msg: "文件里没有找到有效的挂件数据。", okText: "知道了", hideCancel: true });
-        return;
-      }
-      const ok = await showDialog({
-        title: "📥 导入这棵树？",
-        msg: `文件包含 ${items.length} 个挂件。\n\n导入会【替换】当前树上的 ${hangItems.length} 个挂件，确定继续吗？`,
-        okText: "替换导入", cancelText: "取消",
-      });
-      if (!ok) return;
-      // 给冲突的 id 重新编号，避免两边 id 重复
-      for (const it of items) {
-        if (hangItems.some((x) => x.id === it.id)) {
-          it.id = it.kind[0] + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-        }
-      }
-      hangItems = items;
-      photoImgs.clear();
-      saveItems();
-      setPlaceMode(null);
-      showDialog({ title: "✅ 导入成功", msg: `树上现在有 ${hangItems.length} 个挂件，快去看看吧！`, okText: "去看看", hideCancel: true });
-    };
+    reader.onload = () => applyImportText(reader.result);
+    reader.onerror = () => showDialog({ title: "❌ 导入失败", msg: "文件读不出来，换个方式试试。", okText: "知道了", hideCancel: true });
     reader.readAsText(f);
   });
+
+  // 解析并导入文本（文件/粘贴共用）
+  async function applyImportText(text) {
+    let data;
+    try { data = JSON.parse(text); }
+    catch (e) {
+      showDialog({ title: "❌ 导入失败", msg: "内容格式不正确，请确认粘贴/选择的是导出的树文件。", okText: "知道了", hideCancel: true });
+      return;
+    }
+    const items = Array.isArray(data) ? data : data.items;
+    if (!Array.isArray(items) || !items.every((x) => x && (x.kind === "gift" || x.kind === "photo"))) {
+      showDialog({ title: "❌ 导入失败", msg: "没有找到有效的挂件数据。", okText: "知道了", hideCancel: true });
+      return;
+    }
+    const ok = await showDialog({
+      title: "📥 导入这棵树？",
+      msg: `文件包含 ${items.length} 个挂件。\n\n导入会【替换】当前树上的 ${hangItems.length} 个挂件，确定继续吗？`,
+      okText: "替换导入", cancelText: "取消",
+    });
+    if (!ok) return;
+    // 给冲突的 id 重新编号，避免两边 id 重复
+    for (const it of items) {
+      if (hangItems.some((x) => x.id === it.id)) {
+        it.id = it.kind[0] + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      }
+    }
+    hangItems = items;
+    photoImgs.clear();
+    saveItems();
+    setPlaceMode(null);
+    showDialog({ title: "✅ 导入成功", msg: `树上现在有 ${hangItems.length} 个挂件，快去看看吧！`, okText: "去看看", hideCancel: true });
+  }
 </script>
 
 <script>
