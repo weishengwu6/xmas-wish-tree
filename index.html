@@ -198,6 +198,8 @@
   .overlay.show { display: flex; }
   .dialog {
     width: min(90vw, 380px);
+    max-height: 88vh;
+    overflow: auto;
     padding: 22px;
     color: #fff;
     background: linear-gradient(160deg, #2b2140, #1a1530);
@@ -823,7 +825,7 @@
   let dlgResolve = null;
 
   // 通用对话框：输入模式返回文本（取消为 null）；确认/展示模式返回 true/false
-  function showDialog({ title, msg = "", input = null, placeholder = "", okText = "确定", cancelText = "取消", hideCancel = false }) {
+  function showDialog({ title, msg = "", input = null, placeholder = "", okText = "确定", cancelText = "取消", hideCancel = false, selectAll = false }) {
     dlgTitle.textContent = title;
     dlgMsg.textContent = msg;
     dlgMsg.style.display = msg ? "block" : "none";
@@ -833,7 +835,15 @@
     dlgCancel.textContent = cancelText;
     dlgCancel.style.display = hideCancel ? "none" : "inline-block";
     overlay.classList.add("show");
-    if (input !== null) setTimeout(() => dlgInput.focus(), 60);
+    if (input !== null) setTimeout(() => {
+      dlgInput.focus();
+      if (selectAll) {   // 导出场景：文本框加大并自动全选，方便长按/直接复制
+        dlgInput.style.height = "40vh";
+        dlgInput.setSelectionRange(0, dlgInput.value.length);
+      } else {
+        dlgInput.style.height = "";
+      }
+    }, 60);
     return new Promise((resolve) => { dlgResolve = resolve; });
   }
   function closeDialog(v) {
@@ -1002,20 +1012,17 @@
       return;
     }
     const json = buildPayload();
-    const ok = await copyText(json);
-    if (ok) {
-      showDialog({
-        title: "📤 已复制到剪贴板",
-        msg: `${hangItems.length} 个挂件（礼物 + 照片）的内容已复制。\n\n去微信粘贴发给TA；\nTA 打开页面点「📥 导入树」，会自动读取剪贴板导入。`,
-        okText: "好的", hideCancel: true,
-      });
-      return;
-    }
-    // 兜底：复制失败时展示全文供手动复制
+    // 先尝试静默复制到剪贴板（部分浏览器可行），但无论成败都把内容展示出来：
+    // 微信内置浏览器经常拦截程序化复制/粘贴，最稳的方式是长按下方内容→全选→复制。
+    let autoCopied = false;
+    try { autoCopied = await copyText(json); } catch (e) { autoCopied = false; }
     showDialog({
-      title: "📤 导出（手动复制）",
-      msg: "自动复制失败，请长按下面内容全选复制：",
-      input: json, okText: "关闭", hideCancel: true,
+      title: autoCopied ? "📤 导出（已尝试自动复制）" : "📤 导出",
+      msg: `${hangItems.length} 个挂件（礼物 + 照片）。\n\n` +
+        (autoCopied
+          ? "已尝试复制到剪贴板，可直接去微信粘贴。\n如果微信里粘贴不出内容，请【长按下方文本框 → 全选 → 复制】：\n\n"
+          : "请【长按下方文本框 → 全选 → 复制】，然后去微信粘贴发给 TA：\n\n"),
+      input: json, okText: "关闭", hideCancel: true, selectAll: true,
     });
   });
 
