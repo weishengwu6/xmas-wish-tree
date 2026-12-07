@@ -1006,36 +1006,14 @@
     }
   }
 
-  function payloadFileName() {
-    const d = new Date();
-    return `圣诞愿望树-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}.json`;
-  }
-
   btnExport.addEventListener("click", async () => {
     if (!hangItems.length) {
       showDialog({ title: "树上还没有礼物和照片", okText: "知道了", hideCancel: true });
       return;
     }
     const json = buildPayload();
-
-    // ① 文件形式分享：系统浏览器（Safari/Chrome）和桌面端支持；
-    //    微信内置浏览器不支持（微信不向网页开放文件分享），会自动落到②。
-    try {
-      const file = new File([json], payloadFileName(), { type: "application/json" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: "圣诞愿望树", text: "我们的圣诞愿望树" });
-        showDialog({
-          title: "📤 已分享文件",
-          msg: `包含 ${hangItems.length} 个挂件（礼物 + 照片）。\n\n对方收到 .json 文件后，打开页面点「📥 导入树 → 选择文件」即可还原整棵树。`,
-          okText: "好的", hideCancel: true,
-        });
-        return;
-      }
-    } catch (e) {
-      if (e && e.name === "AbortError") return;   // 用户主动取消分享
-    }
-
-    // ② 回落：先尝试静默复制，再把 JSON 全文展示出来供长按全选复制
+    // 先尝试静默复制，再把 JSON 全文展示出来供长按全选复制：
+    // 微信内置浏览器拦截程序化剪贴板，长按复制是最稳的通道。
     let autoCopied = false;
     try { autoCopied = await copyText(json); } catch (e) { autoCopied = false; }
     showDialog({
