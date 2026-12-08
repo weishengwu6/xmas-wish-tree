@@ -992,3 +992,21 @@
       startMusic();
     }
   });
+
+  // ================= 进入页面自动播放 =================
+  // 浏览器禁止无交互自动播放声音：进入后先直接尝试（回访/桌面浏览器可能放行）；
+  // 被拦截时，在首次任意点击或按键处自动开始。用户手动暂停后不再自动恢复。
+  function tryAutoStart() {
+    if (musicOn || musicUserPaused) return;
+    if (!ensureAudio()) return;
+    if (audioCtx.state === "running") startMusic();
+  }
+  setTimeout(tryAutoStart, 500);
+  const startOnFirstInteraction = (e) => {
+    if (musicBtn.contains(e.target)) return;   // 不抢占音乐按钮自身的点击
+    removeEventListener("pointerdown", startOnFirstInteraction);
+    removeEventListener("keydown", startOnFirstInteraction);
+    if (!musicOn && !musicUserPaused) startMusic();
+  };
+  addEventListener("pointerdown", startOnFirstInteraction);
+  addEventListener("keydown", startOnFirstInteraction);
