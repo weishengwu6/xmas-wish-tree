@@ -1,4 +1,4 @@
-import {config} from './config.js';
+import {config} from './config.js?v=20261208-release';
 let session;
 try {session=JSON.parse(localStorage.getItem('xmas.session') || 'null');} catch {}
 let authJob;
@@ -18,7 +18,12 @@ async function request(route, body, token) {
 }
 async function captcha() {
   if (!config.turnstileSiteKey) throw Error('云端尚未完成安全配置，请先使用本地模式');
-  const verification = new URL(config.verificationUrl || (['localhost','127.0.0.1'].includes(location.hostname) ? `http://${location.hostname}:4174/verify.html` : (()=>{throw Error('云端尚未配置独立安全验证站点，请先使用本地模式');})()));
+  const loopbackHosts=['localhost','127.0.0.1'];
+  const localPreview=loopbackHosts.includes(location.hostname);
+  const configured=new URL(config.verificationUrl);
+  const verification=localPreview && !loopbackHosts.includes(configured.hostname)
+    ? new URL(`http://${location.hostname}:4174/verify.html`)
+    : configured;
   if(verification.origin===location.origin || !(verification.protocol==='https:' || (verification.protocol==='http:' && ['localhost','127.0.0.1'].includes(verification.hostname))))throw Error('安全验证页面必须使用独立的安全站点');
   verification.searchParams.set('sitekey',config.turnstileSiteKey);
   verification.searchParams.set('parentOrigin',location.origin);

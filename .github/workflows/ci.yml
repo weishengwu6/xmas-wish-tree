@@ -14,5 +14,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
+      - name: Check published verifier assets
+        run: node tests/production-verifier.mjs
       - run: npx playwright install --with-deps chromium
       - run: node tests/browser.mjs

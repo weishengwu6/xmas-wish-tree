@@ -8,7 +8,7 @@ import {verificationServer} from '../scripts/verify-server.mjs';
 const verificationHost=verificationServer();await new Promise(r=>verificationHost.listen(0,'127.0.0.1',r));
 const verificationOrigin=`http://127.0.0.1:${verificationHost.address().port}`;
 const root=resolve('.'),mime={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
-const server=createServer(async(req,res)=>{try{const f=resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html')));if(!f.startsWith(root+String.fromCharCode(92))&&!f.startsWith(root+'/'))throw Error();res.setHeader('Content-Type',mime[extname(f)]||'application/octet-stream');let body=await readFile(f);if(extname(f)==='.html')body=body.toString().replace('http://127.0.0.1:4174',verificationOrigin);if(f.endsWith('config.js'))body=body.toString().replace("verificationUrl: ''",`verificationUrl: '${verificationOrigin}/verify.html'`);res.end(body);}catch{res.statusCode=404;res.end();}});
+const server=createServer(async(req,res)=>{try{const f=resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html')));if(!f.startsWith(root+String.fromCharCode(92))&&!f.startsWith(root+'/'))throw Error();res.setHeader('Content-Type',mime[extname(f)]||'application/octet-stream');let body=await readFile(f);if(extname(f)==='.html')body=body.toString().replace('http://127.0.0.1:4174',verificationOrigin);if(f.endsWith('config.js'))body=body.toString().replace(/verificationUrl:\s*'[^']*'/,`verificationUrl: '${verificationOrigin}/verify.html'`);res.end(body);}catch{res.statusCode=404;res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${server.address().port}/`;
 await mkdir('test-results',{recursive:true});
 const browser=await chromium.launch({...(process.platform==='win32'?{executablePath:process.env.PLAYWRIGHT_BROWSER_PATH||'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'}:{}),headless:true});
@@ -65,7 +65,7 @@ try{
  // Test isolation and token transport with a stub challenge, never production
  // Turnstile. A real provider challenge still requires staging acceptance.
  const challengeContext=await browser.newContext();let tokenSeen=false;
- await challengeContext.route('**/config.js',async route=>route.fulfill({contentType:'text/javascript',body:(await readFile('config.js','utf8')).replace(/turnstileSiteKey:\s*'[^']*'/,"turnstileSiteKey: 'fixture-site-key'").replace("verificationUrl: ''",`verificationUrl: '${verificationOrigin}/verify.html'`)}));
+ await challengeContext.route('**/config.js?v=*',async route=>route.fulfill({contentType:'text/javascript',body:(await readFile('config.js','utf8')).replace(/turnstileSiteKey:\s*'[^']*'/,"turnstileSiteKey: 'fixture-site-key'").replace(/verificationUrl:\s*'[^']*'/,`verificationUrl: '${verificationOrigin}/verify.html'`)}));
  await challengeContext.route('https://challenges.cloudflare.com/**',route=>route.fulfill({contentType:'text/javascript',body:`window.turnstile={render:(selector,options)=>{let isolated=false;try{parent.localStorage.getItem('xmas.v2')}catch{isolated=true}options.callback(isolated?'sandbox-isolated':'unsafe-parent-access')}};`}));
  await challengeContext.route('https://goargvudunptbdesqqyi.supabase.co/**',route=>{
   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'}});
