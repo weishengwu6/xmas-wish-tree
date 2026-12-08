@@ -90,6 +90,36 @@ test('database permissions, quotas, recovery, revocation and stale writes',async
   const before=(await db.query('select used_bytes from private.limits')).rows[0].used_bytes;
   assert.equal((await call(outsider,'delete',{id})).ok,true);const after=(await db.query('select used_bytes from private.limits')).rows[0].used_bytes;assert.ok(Number(after)<Number(before));
  });
+ await t.test('30-day retention: expired trees blocked from reads/writes, hidden from list, delete still allowed',async()=>{
+  await db.exec('update private.limits set db_ceiling=838860800');
+  const expired=crypto.randomUUID();
+  assert.equal((await call(owner,'create',{id:expired,recovery:randomSecret(),payload})).revision,0);
+  await db.exec(`update public.trees set created_at=now()-interval '31 days' where id='${expired}'`);
+  assert.ok(!(await call(owner,'list')).some(x=>x.id===expired),'list hides expired tree');
+  assert.match((await call(owner,'get',{id:expired})).error,/30 天/);
+  assert.match((await call(owner,'save',{id:expired,revision:0,payload})).error,/30 天/);
+  assert.match((await call(owner,'share',{id:expired,token:randomSecret(),role:'view'})).error,/30 天/);
+  assert.equal((await call(owner,'delete',{id:expired})).ok,true,'owner can still delete expired record locally');
+ });
+ await t.test('purge_expired_trees deletes expired trees, cascades, frees quota; app roles cannot call it',async()=>{
+  const old=crypto.randomUUID(),oldToken=randomSecret();
+  assert.equal((await call(outsider,'create',{id:old,recovery:randomSecret(),payload:{...payload,photos:[{id:'x',box:box(32)}]}})).revision,0);
+  assert.equal((await call(outsider,'share',{id:old,token:oldToken,role:'view'})).ok,true);
+  assert.equal((await call(viewer,'join',{id:old,token:oldToken})).role,'view');
+  await db.exec(`update public.trees set created_at=now()-interval '31 days' where id='${old}'`);
+  const before=(await db.query('select used_bytes from private.limits')).rows[0].used_bytes;
+  assert.equal(Number((await db.query('select public.purge_expired_trees() n')).rows[0].n),1);
+  assert.equal((await db.query('select count(*)::int n from public.trees where id=$1',[old])).rows[0].n,0);
+  for(const table of ['tree_photos','tree_shares','tree_members']){
+   assert.equal((await db.query(`select count(*)::int n from public.${table} where tree_id=$1`,[old])).rows[0].n,0,table+' cascaded');
+  }
+  const after=(await db.query('select used_bytes from private.limits')).rows[0].used_bytes;
+  assert.ok(Number(after)<Number(before),'quota bytes freed');
+  assert.equal(Number((await db.query('select public.purge_expired_trees() n')).rows[0].n),0,'second purge is a no-op');
+  await db.exec('set role authenticated');
+  await assert.rejects(db.query('select public.purge_expired_trees()'),/permission denied/);
+  await db.exec('reset role');
+ });
  await t.test('schema.sql and upgrade-stable-recovery.sql keep tree_api in sync',async()=>{
   const upgradeSql=await readFile(new URL('../supabase/upgrade-stable-recovery.sql',import.meta.url),'utf8');
   const extractBody=source=>{

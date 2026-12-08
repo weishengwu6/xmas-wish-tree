@@ -58,6 +58,8 @@ node scripts/verify-server.mjs
 
 已初始化的项目请在 SQL Editor 运行最新版 `supabase/upgrade-stable-recovery.sql`。该脚本只更新 RPC，将每个身份可拥有的云端树限制为 2 棵，保留已有云端树及当前有效的管理凭证。之前执行过旧版本也可以运行本次更新。新项目直接使用完整的 `supabase/schema.sql`。
 
+**30 天保留期**：`tree_api` 已内置保留期逻辑（过期树不可读/写、列表隐藏、仅允许 delete），但**真正删除数据需要每日定时任务**。在 SQL Editor 运行一次 `supabase/enable-retention-cron.sql`（注册 pg_cron 任务 `purge-expired-trees`，每天 04:23 UTC 清理创建满 30 天的树并归还配额）。该脚本可重复运行。未运行前，过期树只是不可访问，数据仍占用配额。
+
 1. 首先确认没有需要保留的同名业务表。本脚本是**新业务结构的一次性初始化**，不是可反复执行的迁移，不会主动删除旧表。
 2. **SQL Editor → New query**，粘贴仓库完整 `supabase/schema.sql`，以默认 postgres 身份运行。不要只执行其中一部分，不关闭 RLS。
 3. **Table Editor**：确认四张业务表上 RLS 均开启。private schema 中另有 limits、rates 两表也开启 RLS。

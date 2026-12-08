@@ -21,11 +21,14 @@ begin
   if op not in ('list','get','create','save','share','shares','join','recover','revoke','rotate','delete') then raise exception '未知操作'; end if;
   select * into lim from private.limits where id=true for update;
   if op='list' then
-   return coalesce((select jsonb_agg(jsonb_build_object('id',id,'revision',revision,'created_at',created_at)) from public.trees where owner_id=u),'[]'::jsonb);
+   return coalesce((select jsonb_agg(jsonb_build_object('id',id,'revision',revision,'created_at',created_at)) from public.trees where owner_id=u and created_at>=now()-interval '30 days'),'[]'::jsonb);
   end if;
   t:=(p->>'id')::uuid;
   if t is null then raise exception '缺少树编号'; end if;
   select * into tr from public.trees where id=t for update;
+  -- 保留期：树自创建起存活 30 天。过期树不可读/写（仅允许 delete 清理本机记录），
+  -- 由 supabase/enable-retention-cron.sql 的定时任务真正删除并释放配额。
+  if tr.id is not null and tr.created_at<now()-interval '30 days' and op<>'delete' then raise exception '这棵树已超过 30 天期限，已自动删除'; end if;
   if op='create' then
    if tr.id is not null then raise exception '编号已存在'; end if;
    if not lim.cloud_enabled then raise exception '云端新增已暂停，请使用本地模式'; end if;
@@ -105,4 +108,20 @@ begin
   return jsonb_build_object('error',sqlerrm);
  end;
 end $$;
+
+-- 保留期清理：删除创建满 30 天的树（照片/分享/成员随外键级联删除）并归还配额字节。
+-- 仅由 supabase/enable-retention-cron.sql 注册的定时任务调用；应用角色无执行权限。
+create or replace function public.purge_expired_trees() returns bigint
+language plpgsql security definer set search_path='' as $$
+declare n bigint; freed bigint;
+begin
+  select count(*) into n from public.trees where created_at<now()-interval '30 days';
+  if n=0 then return 0; end if;
+  select coalesce((select sum(octet_length(private.bytes64(content->>'data'))+12) from public.trees where created_at<now()-interval '30 days'),0)
+        +coalesce((select sum(octet_length(ciphertext)+12) from public.tree_photos where tree_id in (select id from public.trees where created_at<now()-interval '30 days')),0) into freed;
+  delete from public.trees where created_at<now()-interval '30 days';
+  update private.limits set used_bytes=greatest(0,used_bytes-freed) where id=true;
+  return n;
+end $$;
+revoke all on function public.purge_expired_trees() from public,anon,authenticated;
 commit;
