@@ -962,15 +962,21 @@
     if (!ensureAudio()) return;   // 音频不可用时静默跳过，不抛异常
     if (activeMusicSession) teardownSession(activeMusicSession);
     musicOn = true;
-    const bus = audioCtx.createGain();
-    const now = audioCtx.currentTime;
-    bus.gain.setValueAtTime(0.0001, now);
-    bus.gain.linearRampToValueAtTime(1, now + 0.12);
-    bus.connect(masterGain);
-    const session = { bus, nodes: new Set(), timer: null, nextTime: now + 0.06 };
-    activeMusicSession = session;
     musicBtn.textContent = "⏸ 暂停音乐";
-    tickMusic(session);
+    // 浏览器恢复音频是异步的：等上下文真正 running 后再排程，避免挂起状态下空排程导致无声
+    const begin = () => {
+      if (!musicOn || activeMusicSession) return;
+      const bus = audioCtx.createGain();
+      const now = audioCtx.currentTime;
+      bus.gain.setValueAtTime(0.0001, now);
+      bus.gain.linearRampToValueAtTime(1, now + 0.12);
+      bus.connect(masterGain);
+      const session = { bus, nodes: new Set(), timer: null, nextTime: now + 0.06 };
+      activeMusicSession = session;
+      tickMusic(session);
+    };
+    if (audioCtx.state === "running") begin();
+    else audioCtx.resume().then(begin, () => {});
   }
 
   function stopMusic() {
@@ -996,17 +1002,25 @@
   // ================= 进入页面自动播放 =================
   // 浏览器禁止无交互自动播放声音：进入后先直接尝试（回访/桌面浏览器可能放行）；
   // 被拦截时，在首次任意点击或按键处自动开始。用户手动暂停后不再自动恢复。
+  // 音频上下文恢复是异步的：若首次尝试未真正出声，后续交互会继续重试，直到声音建立。
   function tryAutoStart() {
     if (musicOn || musicUserPaused) return;
     if (!ensureAudio()) return;
     if (audioCtx.state === "running") startMusic();
   }
   setTimeout(tryAutoStart, 500);
-  const startOnFirstInteraction = (e) => {
-    if (musicBtn.contains(e.target)) return;   // 不抢占音乐按钮自身的点击
+  const stopFirstInteractionRetry = () => {
     removeEventListener("pointerdown", startOnFirstInteraction);
+    removeEventListener("pointerup", startOnFirstInteraction);
     removeEventListener("keydown", startOnFirstInteraction);
-    if (!musicOn && !musicUserPaused) startMusic();
   };
+  function startOnFirstInteraction(e) {
+    if (musicBtn.contains(e.target)) return;   // 不抢占音乐按钮自身的点击
+    if (musicUserPaused) { stopFirstInteractionRetry(); return; }
+    if (!musicOn) startMusic();
+    else if (audioCtx && audioCtx.state !== "running") ensureAudio();   // 上次恢复被拦截，重试
+    if (activeMusicSession) stopFirstInteractionRetry();
+  }
   addEventListener("pointerdown", startOnFirstInteraction);
+  addEventListener("pointerup", startOnFirstInteraction);
   addEventListener("keydown", startOnFirstInteraction);
