@@ -144,16 +144,36 @@ try{
   await owner.page.click('#syncNow');
   await owner.page.waitForFunction(()=>document.querySelector('#syncStatus').textContent==='云端已保存');
   assert.equal((await backend.db.query('select count(*)::int n from public.trees')).rows[0].n,1);
+  await owner.context.grantPermissions(['clipboard-read','clipboard-write'],{origin:url});
   const share=async role=>{
    await owner.page.click('#shareTree');
    assert.deepEqual(await owner.page.locator('#panelActions button').allTextContents(),['只读','可编辑']);
    await owner.page.getByRole('button',{name:role==='view'?'只读':'可编辑',exact:true}).click();
    await owner.page.waitForFunction(()=>document.querySelector('#panelValue').value.includes('invite='));
    const link=await owner.page.locator('#panelValue').inputValue();
+   if(role==='view'){
+    await owner.page.waitForFunction(()=>document.querySelector('#panelText').textContent.includes('已自动复制'));
+    assert.equal(await owner.page.evaluate(()=>navigator.clipboard.readText()),link);
+   } else {
+    await owner.page.waitForFunction(()=>document.querySelector('#panelText').textContent.includes('自动复制未成功'));
+    await owner.page.getByRole('button',{name:'复制链接',exact:true}).click();
+    await owner.page.waitForFunction(()=>document.querySelector('#panelText').textContent.startsWith('链接已复制'));
+    assert.equal(await owner.page.evaluate(()=>navigator.clipboard.readText()),link);
+   }
    await owner.page.click('#panelClose');
    return link;
   };
-  const viewLink=await share('view'),editLink=await share('edit');
+  const viewLink=await share('view');
+  await owner.page.evaluate(()=>{
+   const clipboard=navigator.clipboard;
+   const writeText=clipboard.writeText.bind(clipboard);
+   let attempts=0;
+   clipboard.write=()=>Promise.reject(new DOMException('Permission denied','NotAllowedError'));
+   clipboard.writeText=value=>++attempts===1
+    ? Promise.reject(new DOMException('Permission denied','NotAllowedError'))
+    : writeText(value);
+  });
+  const editLink=await share('edit');
   await viewer.page.goto(viewLink);await viewer.page.waitForFunction(()=>document.querySelector('#syncStatus').textContent.includes('只读访问'));assert.equal(await viewer.page.locator('#btnGift').isDisabled(),true);assert.equal(new URL(viewer.page.url()).hash,'');
   await editor.page.goto(editLink);await editor.page.waitForFunction(()=>document.querySelector('#syncStatus').textContent.includes('可共同编辑'));
   const photoBytes=Buffer.from(await editor.page.evaluate(()=>document.createElement('canvas').toDataURL('image/png').split(',')[1]),'base64');

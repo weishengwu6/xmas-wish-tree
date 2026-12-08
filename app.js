@@ -205,10 +205,51 @@ async function save(){
   }catch(e){status('尚未同步：'+e.message+' · 本机草稿已保留');throw e;}
   finally{saving=false;controls();}
 }
+function copyPendingLink(linkReady){
+  if(!navigator.clipboard?.write || typeof ClipboardItem!=='function')return Promise.resolve(false);
+  // Safari requires the clipboard write to start during the click. The link
+  // itself resolves only once Supabase has registered the invitation.
+  const content=linkReady.then(value=>new Blob([value],{type:'text/plain'}));
+  content.catch(()=>{});
+  try {
+    return navigator.clipboard.write([new ClipboardItem({'text/plain':content})]).then(()=>true,()=>false);
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+async function copyLinkText(value){
+  if(!navigator.clipboard?.writeText)return false;
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {return false;}
+}
 async function invite(role){
-  if(active?.role!=='owner')throw Error('只有管理者可以邀请');
-  const token=randomSecret();await api('share',{id:active.id,token,role});
-  panel(role==='view'?'只读分享':'共同编辑邀请','仅发送给信任的人。链接包含解密钥匙；对方可保存其中的内容。30 天后到期。',{input:link(active,'invite',token)});
+  const tree=active;
+  if(tree?.role!=='owner')throw Error('只有管理者可以邀请');
+  const token=randomSecret();
+  const linkReady=api('share',{id:tree.id,token,role}).then(()=>link(tree,'invite',token));
+  const pendingCopy=copyPendingLink(linkReady);
+  const value=await linkReady;
+  const guidance='仅发送给信任的人。链接里的内容可被对方保存，邀请 30 天后到期。';
+  const updateCopyStatus=text=>{
+    if($('panel').open && $('panelValue').value===value)$('panelText').textContent=text+'\n\n'+guidance;
+  };
+  panel(role==='view'?'只读分享':'共同编辑邀请','链接已生成，正在尝试复制…\n\n'+guidance,{
+    input:value,
+    actions:[['复制链接',async()=>{
+      if(await copyLinkText(value)){updateCopyStatus('链接已复制');return;}
+      const field=$('panelValue');
+      if(!$('panel').open || field.value!==value)return;
+      field.focus();
+      field.select();
+      let copied=false;
+      try {copied=document.execCommand('copy');} catch {}
+      updateCopyStatus(copied?'链接已复制':'请长按下方链接，选择全选并复制。');
+    }]]
+  });
+  const copied=await pendingCopy || await copyLinkText(value);
+  updateCopyStatus(copied?'链接已自动复制':'自动复制未成功，可点击「复制链接」或长按复制。');
 }
 async function openLink(value){const u=new URL(value),f=new URLSearchParams(u.hash.slice(1)),id=f.get('tree'),key=f.get('key');
   if(!/^[0-9a-f-]{36}$/i.test(id||'')||!key||! /^[A-Za-z0-9_-]{43}$/.test(key))throw Error('链接不完整，请确认包含 # 后面的内容');
