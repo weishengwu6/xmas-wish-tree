@@ -1,5 +1,5 @@
 import {randomSecret,pack,unpack,validateItems,compressPhoto} from './crypto.js?v=20261208-gift-photo';
-import {api,resetSession} from './cloud.js?v=20261208-release';
+import {api,resetSession} from './cloud.js?v=20261208-auth';
 import {merge} from './merge.js';
 const $=id=>document.getElementById(id);
 let vault;try{vault=JSON.parse(localStorage.getItem('xmas.v2')||'{"trees":[]}');}catch{vault={trees:[]};}

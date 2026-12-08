@@ -78,20 +78,39 @@ try{
  }
  // Test isolation and token transport with a stub challenge, never production
  // Turnstile. A real provider challenge still requires staging acceptance.
- const challengeContext=await browser.newContext();let tokenSeen=false;
+ const challengeContext=await browser.newContext();let tokenSeen=false,captchaRequired=true,widgetRequests=0;
  await challengeContext.route('**/config.js?v=*',async route=>route.fulfill({contentType:'text/javascript',body:(await readFile('config.js','utf8')).replace(/turnstileSiteKey:\s*'[^']*'/,"turnstileSiteKey: 'fixture-site-key'").replace(/verificationUrl:\s*'[^']*'/,`verificationUrl: '${verificationOrigin}/verify.html'`)}));
- await challengeContext.route('https://challenges.cloudflare.com/**',route=>route.fulfill({contentType:'text/javascript',body:`window.turnstile={render:(selector,options)=>{let isolated=false;try{parent.localStorage.getItem('xmas.v2')}catch{isolated=true}options.callback(isolated?'sandbox-isolated':'unsafe-parent-access')}};`}));
+ await challengeContext.route('https://challenges.cloudflare.com/**',route=>{
+  widgetRequests++;
+  return route.fulfill({contentType:'text/javascript',body:`window.turnstile={render:(selector,options)=>{let isolated=false;try{parent.localStorage.getItem('xmas.v2')}catch{isolated=true}options.callback(isolated?'sandbox-isolated':'unsafe-parent-access')}};`});
+ });
  await challengeContext.route('https://goargvudunptbdesqqyi.supabase.co/**',route=>{
   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'}});
-  tokenSeen=route.request().postDataJSON().gotrue_meta_security?.captcha_token==='sandbox-isolated';
-  return route.fulfill({status:400,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({msg:'captcha protection: request disallowed (invalid-input-secret)'})});
+  const headers={'access-control-allow-origin':'*'};
+  if(route.request().url().endsWith('/rpc/tree_api')){
+   return route.fulfill({status:200,headers,json:{revision:0}});
+  }
+  const token=route.request().postDataJSON().gotrue_meta_security?.captcha_token;
+  if(!captchaRequired){
+   assert.equal(token,undefined);
+   return route.fulfill({status:200,headers,json:{access_token:'fixture',refresh_token:'fixture',expires_in:3600}});
+  }
+  if(!token)return route.fulfill({status:400,headers,json:{code:'captcha_failed',msg:'captcha protection: captcha verification process failed'}});
+  tokenSeen=token==='sandbox-isolated';
+  return route.fulfill({status:400,headers,json:{code:'captcha_failed',msg:'captcha protection: request disallowed (invalid-input-secret)'}});
  });
  const challengePage=await challengeContext.newPage();await challengePage.goto(url);await challengePage.click('#newCloud');
  assert.equal(tokenSeen,false);
  await challengePage.click('#syncNow');await challengePage.waitForSelector('#panel[open]');assert.equal(tokenSeen,true);
  assert.match(await challengePage.locator('#panelText').innerText(),/云端验证密钥无效或未配置/);
+ captchaRequired=false;
+ const previousWidgetRequests=widgetRequests;
+ await challengePage.click('#panelClose');
+ await challengePage.click('#syncNow');
+ await challengePage.waitForFunction(()=>document.querySelector('#syncStatus').textContent==='云端已保存');
+ assert.equal(widgetRequests,previousWidgetRequests);
  await challengeContext.close();
- report.push({captcha:['script loads only in sandbox','parent storage access denied','token relayed to Auth'],provider:'stub, not real Turnstile'});
+ report.push({captcha:['skipped when disabled in Auth','script loads only in sandbox when required','parent storage access denied','token relayed to Auth'],provider:'stub, not real Turnstile'});
  // Actual browser crypto + production PostgreSQL RPC, with only hosted Auth and
  // the HTTP transport substituted. This does NOT validate hosted Supabase Auth.
  const backend=await database(),requests=[],cloudErrors=[];let failSaves=false;

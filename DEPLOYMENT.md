@@ -42,6 +42,8 @@ node scripts/verify-server.mjs
 
 ## 3. Supabase Authentication
 
+如果需要临时暂停验证码，在 **Authentication → Attack Protection** 关闭 **Enable CAPTCHA protection** 后保存。网页会根据 Supabase 的要求决定是否显示验证。暂停期间，Auth 的验证码防刷停止，现有的数据库权限、配额及操作限流仍生效。恢复时重新打开同一个开关即可。
+
 打开项目 `goargvudunptbdesqqyi`。
 
 1. **Authentication → Sign In / Providers**（部分界面为 Providers）→ 确认 **Allow new users to sign up** 和 **Anonymous Sign-Ins** 启用。

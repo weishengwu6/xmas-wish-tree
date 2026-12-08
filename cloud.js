@@ -56,6 +56,17 @@ async function captcha() {
     const timer=setTimeout(()=>done(Error('验证超时，请重试')),180000);
   });
 }
+async function signInAnonymously(){
+  const route='/auth/v1/signup';
+  try {
+    return await request(route,{data:{}});
+  } catch(error) {
+    // Supabase decides whether a CAPTCHA is required for new sign-ins.
+    if(error.code!=='captcha_failed' && !/^captcha protection:/i.test(error.message))throw error;
+    const token=await captcha();
+    return request(route,{data:{},gotrue_meta_security:{captcha_token:token}});
+  }
+}
 export async function authenticate() {
   if (session?.access_token && session.expires_at > Date.now()/1000+90) return session;
   if (authJob) return authJob;
@@ -64,7 +75,7 @@ export async function authenticate() {
     if(session?.refresh_token) {
       try {next=await request('/auth/v1/token?grant_type=refresh_token',{refresh_token:session.refresh_token});}
       catch {throw Error('登录已失效，请导出备份和管理凭证，再在隐私设置中重置登录');}
-    } else next=await request('/auth/v1/signup',{data:{},gotrue_meta_security:{captcha_token:await captcha()}});
+    } else next=await signInAnonymously();
     session={...next,expires_at:Date.now()/1000+next.expires_in};
     localStorage.setItem('xmas.session',JSON.stringify(session)); return session;
   })();
