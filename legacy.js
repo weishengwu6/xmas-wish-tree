@@ -27,8 +27,9 @@
     const g = document.querySelector(".greeting");
     const greetH = g ? g.offsetHeight : 60;
     const marginH = g ? parseFloat(getComputedStyle(g).marginTop) || 0 : 0;
-    // 预留祝福语实际高度 + 上边距 + 安全边距，保证树和文字都完整显示
-    const availH = Math.max(200, innerHeight - greetH - marginH - 30);
+    const actions = document.getElementById("cloudbar");
+    const actionsH = actions.offsetHeight + (parseFloat(getComputedStyle(actions).marginTop) || 0);
+    const availH = Math.max(200, innerHeight - greetH - marginH - actionsH - 40);
     const availW = Math.max(200, innerWidth - 24);
     const s = Math.min(1, availW / TW, availH / TH);
     tc.style.width = TW * s + "px";
@@ -39,7 +40,9 @@
   addEventListener("load", fitTree);
   // 祝福语换行/变高时自动重算
   if (window.ResizeObserver) {
-    new ResizeObserver(fitTree).observe(document.querySelector(".greeting"));
+    const sceneObserver = new ResizeObserver(fitTree);
+    sceneObserver.observe(document.querySelector(".greeting"));
+    sceneObserver.observe(document.getElementById("cloudbar"));
   }
 
   const CX = TW / 2;
@@ -262,7 +265,15 @@
   }
   window.treeBridge = {
     get: () => structuredClone(hangItems),
-    set: items => { hangItems = structuredClone(items); photoImgs.clear(); setPlaceMode(null); },
+    set: (items, {preservePlacement=false}={}) => {
+      hangItems = structuredClone(items);
+      photoImgs.clear();
+      if (!preservePlacement) {
+        photoSelection++;
+        setPlaceMode(null);
+        if (dlgResolve) closeDialog(null);
+      }
+    },
   };
   function getPhotoImg(it) {
     let im = photoImgs.get(it.id);
@@ -435,7 +446,10 @@
   let lastTouchAt = 0;
 
   function tapTargetIsUI(e) {
-    return e.target.closest(".music-btn, .toolbar, .overlay, .lightbox");
+    // A dialog action can replace its own button before the click bubbles here.
+    return e.composedPath().some(node =>
+      node instanceof Element && node.matches(".music-btn, .toolbar, #cloudbar, #home, dialog")
+    );
   }
 
   function routeTap(cx, cy) {
@@ -507,6 +521,13 @@
   const dlgInput = document.getElementById("dlgInput");
   const dlgOk = document.getElementById("dlgOk");
   const dlgCancel = document.getElementById("dlgCancel");
+  const dlgGiftImage = document.getElementById("dlgGiftImage");
+  const giftAttachment = document.getElementById("giftAttachment");
+  const giftPhotoInput = document.getElementById("giftPhotoInput");
+  const giftPhotoPick = document.getElementById("giftPhotoPick");
+  const giftPhotoRemove = document.getElementById("giftPhotoRemove");
+  const giftPhotoPreview = document.getElementById("giftPhotoPreview");
+  const giftPhotoStatus = document.getElementById("giftPhotoStatus");
   const lightbox = document.getElementById("lightbox");
   const lightboxImg = document.getElementById("lightboxImg");
   const lightboxCaption = document.getElementById("lightboxCaption");
@@ -518,40 +539,106 @@
 
   let placeMode = null;        // null | "gift" | "photo" | "manage"
   let pendingPhoto = null;     // 已选择、待挂到树上的照片 {dataUrl, ar}
+  let photoSelection = 0;
   let dlgResolve = null;
+  let giftPhoto = null;
+  let giftPhotoSelection = 0;
 
-  // 通用对话框：输入模式返回文本（取消为 null）；确认/展示模式返回 true/false
-  function showDialog({ title, msg = "", input = null, placeholder = "", okText = "确定", cancelText = "取消", hideCancel = false, selectAll = false }) {
+  function photoCount() {
+    return hangItems.filter(item => item.kind === "photo" || item.img).length;
+  }
+
+  function updateGiftPhoto(photo) {
+    giftPhoto = photo;
+    giftPhotoPreview.hidden = !photo;
+    giftPhotoRemove.hidden = !photo;
+    giftPhotoPick.textContent = photo ? "更换照片" : "附加照片";
+    if (photo) giftPhotoPreview.src = photo.dataUrl;
+    else giftPhotoPreview.removeAttribute("src");
+  }
+
+  // 礼物编辑返回祝福和附图，普通输入返回文本，取消返回 null 或 false。
+  function showDialog({ title, msg = "", input = null, placeholder = "", okText = "确定", cancelText = "取消", hideCancel = false, danger = false, attachPhoto = false, image = null }) {
+    if (dlgResolve) closeDialog(null);
     dlgTitle.textContent = title;
     dlgMsg.textContent = msg;
     dlgMsg.style.display = msg ? "block" : "none";
     dlgInput.style.display = input !== null ? "block" : "none";
     if (input !== null) { dlgInput.value = input; dlgInput.placeholder = placeholder; }
+    giftAttachment.hidden = !attachPhoto;
+    giftPhotoPick.disabled = attachPhoto && photoCount() >= 10;
+    giftPhotoRemove.disabled = false;
+    giftPhotoStatus.textContent = giftPhotoPick.disabled ? "已达到每棵树 10 张照片的上限" : "";
+    dlgGiftImage.hidden = !image;
+    if (image) dlgGiftImage.src = image;
     dlgOk.textContent = okText;
+    dlgOk.className = danger ? "modal-danger" : "modal-primary";
     dlgCancel.textContent = cancelText;
     dlgCancel.style.display = hideCancel ? "none" : "inline-block";
     overlay.classList.add("show");
-    if (input !== null) setTimeout(() => {
-      dlgInput.focus();
-      if (selectAll) {   // 导出场景：文本框加大并自动全选，方便长按/直接复制
-        dlgInput.style.height = "40vh";
-        dlgInput.setSelectionRange(0, dlgInput.value.length);
-      } else {
-        dlgInput.style.height = "";
-      }
-    }, 60);
+    overlay.showModal();
+    if (input !== null) dlgInput.focus();
     return new Promise((resolve) => { dlgResolve = resolve; });
   }
   function closeDialog(v) {
+    giftPhotoSelection++;
+    giftPhotoInput.value = "";
+    updateGiftPhoto(null);
+    dlgOk.disabled = false;
+    dlgGiftImage.removeAttribute("src");
     overlay.classList.remove("show");
+    if (overlay.open) overlay.close();
     if (dlgResolve) { dlgResolve(v); dlgResolve = null; }
   }
-  dlgOk.addEventListener("click", () => closeDialog(dlgInput.style.display === "none" ? true : dlgInput.value.trim()));
+  function confirmDialog() {
+    if (dlgOk.disabled) return;
+    const text = dlgInput.value.trim();
+    if (!giftAttachment.hidden) {
+      if (text.length > 2000) {
+        giftPhotoStatus.textContent = "祝福最多 2000 字，请缩短后再挂上去。";
+        return;
+      }
+      if (giftPhoto && photoCount() >= 10) {
+        giftPhotoStatus.textContent = "已达到每棵树 10 张照片的上限，请先移除此附图。";
+        return;
+      }
+      closeDialog({text, photo: giftPhoto});
+    } else closeDialog(dlgInput.style.display === "none" ? true : text);
+  }
+  dlgOk.addEventListener("click", confirmDialog);
   dlgCancel.addEventListener("click", () => closeDialog(dlgInput.style.display === "none" ? false : null));
-  overlay.addEventListener("click", (e) => { if (e.target === overlay) closeDialog(null); });
-  dlgInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); closeDialog(dlgInput.value.trim()); }
+  overlay.addEventListener("cancel", (e) => { e.preventDefault(); closeDialog(null); });
+  overlay.addEventListener("click", (e) => {
+    if (e.target !== overlay) return;
+    const rect = overlay.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) closeDialog(null);
   });
+  dlgInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); confirmDialog(); }
+  });
+  giftPhotoPick.onclick = () => giftPhotoInput.click();
+  giftPhotoRemove.onclick = () => {
+    updateGiftPhoto(null);
+    giftPhotoStatus.textContent = "";
+  };
+  giftPhotoInput.onchange = async () => {
+    const file = giftPhotoInput.files[0];
+    giftPhotoInput.value = "";
+    if (!file || !overlay.open || giftAttachment.hidden) return;
+    const selection = ++giftPhotoSelection;
+    giftPhotoPick.disabled = giftPhotoRemove.disabled = dlgOk.disabled = true;
+    giftPhotoStatus.textContent = "正在准备照片…";
+    try {
+      const photo = await window.xmasSecurity.compressPhoto(file);
+      if (selection !== giftPhotoSelection) return;
+      updateGiftPhoto(photo);
+      giftPhotoStatus.textContent = "";
+    } catch (error) {
+      if (selection === giftPhotoSelection) giftPhotoStatus.textContent = error.message;
+    } finally {
+      if (selection === giftPhotoSelection) giftPhotoPick.disabled = giftPhotoRemove.disabled = dlgOk.disabled = false;
+    }
+  };
 
   // ---------- 工具栏：放置/管理模式 ----------
   function setPlaceMode(m) {
@@ -564,54 +651,61 @@
     placeHint.textContent =
       m === "gift" ? "🎁 点击树上的位置挂上礼物（再点按钮取消）" :
       m === "photo" ? "📷 点击树上的位置挂上照片（再点按钮取消）" :
-      m === "manage" ? "🗑 点击树上的礼物或照片即可删除" : "";
+      m === "manage" ? "🗑 点击要删除的礼物或照片，再确认删除" : "";
     if (m !== "photo") pendingPhoto = null;
   }
-  btnGift.addEventListener("click", () => setPlaceMode(placeMode === "gift" ? null : "gift"));
-  btnManage.addEventListener("click", () => setPlaceMode(placeMode === "manage" ? null : "manage"));
+  btnGift.addEventListener("click", () => {photoSelection++;setPlaceMode(placeMode === "gift" ? null : "gift");});
+  btnManage.addEventListener("click", () => {photoSelection++;setPlaceMode(placeMode === "manage" ? null : "manage");});
   btnPhoto.addEventListener("click", () => {
     if (placeMode === "photo") setPlaceMode(null);
     else fileInput.click();
   });
-  fileInput.addEventListener("change", () => {
+  fileInput.addEventListener("change", async () => {
     const f = fileInput.files[0];
     fileInput.value = "";
     if (!f) return;
-    compressImage(f, (dataUrl, w, h) => {
-      pendingPhoto = { dataUrl, ar: w / h };
+    const selection=++photoSelection;
+    try {
+      pendingPhoto = null;
+      setPlaceMode(null);
+      showToast("正在准备照片…");
+      const photo=await window.xmasSecurity.compressPhoto(f);
+      if (selection!==photoSelection) return;
+      pendingPhoto=photo;
       setPlaceMode("photo");
-    });
+    } catch (error) {
+      if(selection===photoSelection)showToast(error.message);
+    }
   });
-
-  // 图片压缩到最长边 480px 存 JPEG，节省 localStorage 空间
-  function compressImage(file, cb) {
-    window.xmasSecurity.compressPhoto(file).then(p => cb(p.dataUrl, p.ar, 1)).catch(e => alert(e.message));
-  }
   // ---------- 添加 / 删除 / 查看 ----------
   async function addGiftAt(pos) {
     if (!window.xmasSecurity?.canEdit()) return;
-    const msg = await showDialog({
+    if (hangItems.length >= 200) { showToast("最多保存 200 个挂件"); return; }
+    // Choosing a spot ends placement. Cancelling the dialog returns to browsing.
+    setPlaceMode(null);
+    const gift = await showDialog({
       title: "🎁 这份礼物想说什么？",
       input: "",
       placeholder: "比如：愿每个圣诞都有你 ❤️",
       okText: "挂上去",
+      attachPhoto: true,
     });
-    if (msg === null) return;
-    if (msg.length > 2000 || hangItems.length >= 200) { alert("文字或挂件数量过多"); return; }                    // 取消放置
+    if (!gift || !window.xmasSecurity.canEdit()) return;
     hangItems.push({
       id: "g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       kind: "gift",
       theta: pos.theta, yNorm: pos.yNorm,
-      msg: msg || "圣诞快乐！",
+      msg: gift.text || "圣诞快乐！",
       color: GIFT_BOX_COLORS[(Math.random() * GIFT_BOX_COLORS.length) | 0],
+      ...(gift.photo ? {img: gift.photo.dataUrl, ar: gift.photo.ar} : {}),
     });
     saveItems();
-    setPlaceMode(null);
   }
 
   async function addPhotoAt(pos) {
-    if (hangItems.filter(x => x.kind === "photo").length >= 10) { alert("每棵树最多 10 张照片"); return; }
+    if (photoCount() >= 10) { showToast("每棵树最多 10 张照片，含礼物附图"); return; }
     if (!window.xmasSecurity?.canEdit()) return;
+    const photo=pendingPhoto;
     const cap = await showDialog({
       title: "📷 给照片写句说明",
       input: "",
@@ -619,12 +713,14 @@
       okText: "挂上去",
       cancelText: "跳过",
     });
-    if ((cap || "").length > 2000 || !pendingPhoto) return;
+    if ((cap || "").length > 2000) {showToast("照片说明最多 2000 字");return;}
+    if (!photo || photo!==pendingPhoto || !window.xmasSecurity.canEdit()) return;
+    if (photoCount() >= 10 || hangItems.length >= 200) { showToast("照片或挂件数量已达上限"); return; }
     hangItems.push({
       id: "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       kind: "photo",
       theta: pos.theta, yNorm: pos.yNorm,
-      img: pendingPhoto.dataUrl, ar: pendingPhoto.ar,
+      img: photo.dataUrl, ar: photo.ar,
       caption: cap === null ? "" : cap,
     });
     saveItems();
@@ -636,7 +732,7 @@
     if (!window.xmasSecurity?.canEdit()) return;
     const ok = await showDialog({
       title: it.kind === "gift" ? "删除这个礼物吗？" : "删除这张照片吗？",
-      okText: "删除", cancelText: "保留",
+      okText: "删除", cancelText: "保留", danger: true,
     });
     if (!ok) return;
     hangItems = hangItems.filter((x) => x.id !== it.id);
@@ -645,7 +741,8 @@
   }
 
   function openGift(it) {
-    showDialog({ title: "🎁 一份小惊喜", msg: it.msg || "圣诞快乐！", okText: "关闭 ❤️", hideCancel: true });
+    const image = /^data:image\/jpeg;base64,/.test(it.img || "") ? it.img : null;
+    showDialog({ title: "🎁 一份小惊喜", msg: it.msg || "圣诞快乐！", image, okText: "关闭 ❤️", hideCancel: true });
     const rect = tc.getBoundingClientRect();
     explode(rect.left + rect.width / 2, rect.top + rect.height * 0.35, Math.random() * 360, 46);
   }
@@ -653,164 +750,14 @@
   function openLightbox(it) {
     lightboxImg.src = it.img;
     lightboxCaption.textContent = it.caption || "";
-    lightbox.classList.add("show");
+    lightboxCaption.hidden = !it.caption;
+    if (!lightbox.open) lightbox.showModal();
   }
-  lightbox.addEventListener("click", () => lightbox.classList.remove("show"));
+  document.getElementById("lightboxClose").onclick = () => lightbox.close();
+  lightbox.addEventListener("click", (e) => { if (e.target === lightbox) lightbox.close(); });
   addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { setPlaceMode(null); lightbox.classList.remove("show"); }
+    if (e.key === "Escape") setPlaceMode(null);
   });
-
-  // ================= 导出 / 导入（跨设备分享整棵树） =================
-  // 导出：把 JSON 复制到剪贴板；导入：优先直接读剪贴板。
-  // 数据始终只在双方设备间传递，不经过任何服务器。
-  const btnExport = document.getElementById("btnExport");
-  const btnImport = document.getElementById("btnImport");
-  const importInput = document.getElementById("importInput");
-
-  function buildPayload() {
-    return JSON.stringify({
-      app: "xmas-wish-tree",
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      items: hangItems,
-    });
-  }
-
-  // 复制到剪贴板：优先 Clipboard API，失败回退 execCommand
-  async function copyText(text) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch (e) {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      ta.setSelectionRange(0, text.length);
-      let ok = false;
-      try { ok = document.execCommand("copy"); } catch (e2) { ok = false; }
-      ta.remove();
-      return ok;
-    }
-  }
-
-  btnExport.addEventListener("click", async () => {
-    if (!hangItems.length) {
-      showDialog({ title: "树上还没有礼物和照片", okText: "知道了", hideCancel: true });
-      return;
-    }
-    if (!await showDialog({title:"导出未加密的旧版数据？",msg:"文件包含可直接阅读的照片和文字。建议使用下方「加密备份」。仅为兼容旧版继续提供此功能。",okText:"仍然明文导出"})) return;
-    const json = buildPayload();
-    // 先尝试静默复制，再把 JSON 全文展示出来供长按全选复制：
-    // 微信内置浏览器拦截程序化剪贴板，长按复制是最稳的通道。
-    let autoCopied = false;
-    try { autoCopied = await copyText(json); } catch (e) { autoCopied = false; }
-    showDialog({
-      title: autoCopied ? "📤 导出（已尝试自动复制）" : "📤 导出",
-      msg: `${hangItems.length} 个挂件（礼物 + 照片）。\n\n` +
-        (autoCopied
-          ? "已尝试复制到剪贴板，可直接去微信粘贴。\n如果微信里粘贴不出内容，请【长按下方文本框 → 全选 → 复制】：\n\n"
-          : "请【长按下方文本框 → 全选 → 复制】，然后去微信粘贴发给 TA：\n\n"),
-      input: json, okText: "关闭", hideCancel: true, selectAll: true,
-    });
-  });
-
-  // 导入：先尝试直接读剪贴板（需要浏览器授权，HTTPS 下可用）
-  btnImport.addEventListener("click", async () => {
-    let text = "";
-    try {
-      text = await navigator.clipboard.readText();
-    } catch (e) {
-      text = "";   // 读剪贴板失败/无权限 → 走粘贴导入
-    }
-    if (text && text.trim()) {
-      // 剪贴板里有内容：确认是树数据就直接导入
-      let looksLikeTree = false;
-      try {
-        const data = JSON.parse(text);
-        const items = Array.isArray(data) ? data : data.items;
-        looksLikeTree = Array.isArray(items) && items.length > 0 &&
-          items.every((x) => x && (x.kind === "gift" || x.kind === "photo"));
-      } catch (e) { /* 不是 JSON，走粘贴导入 */ }
-      if (looksLikeTree) { await applyImportText(text); return; }
-    }
-    // 剪贴板为空或不是树数据 → 手动粘贴/选文件
-    openPasteImport();
-  });
-
-  // 移动端：粘贴文本导入
-  async function openPasteImport() {
-    const v = await showDialog({
-      title: "📥 粘贴导入",
-      msg: "把对方发来的树文件内容长按全选复制，粘贴到这里，再点「粘贴导入」。\n（也可以点「选择文件」从手机文件里导入）",
-      input: "",
-      placeholder: "在这里粘贴 JSON 内容",
-      okText: "粘贴导入",
-      cancelText: "选择文件",
-    });
-    if (v === null) { importInput.click(); return; }   // 取消 → 转文件选择
-    if (!v) return;
-    await applyImportText(v);
-  }
-
-  importInput.addEventListener("change", () => {
-    const f = importInput.files[0];
-    importInput.value = "";
-    if (!f) return;
-    const reader = new FileReader();
-    reader.onload = () => applyImportText(reader.result);
-    reader.onerror = () => showDialog({ title: "❌ 导入失败", msg: "文件读不出来，换个方式试试。", okText: "知道了", hideCancel: true });
-    if (f.size > 4*1024*1024) { alert("文件过大"); return; }
-    reader.readAsText(f);
-  });
-
-  // 解析并导入文本（文件/粘贴共用）
-  async function applyImportText(text) {
-    if (!window.xmasSecurity?.canEdit()) return;
-    if (text.length > 4*1024*1024) { alert("文件过大"); return; }
-    let data;
-    try { data = JSON.parse(text); }
-    catch (e) {
-      showDialog({ title: "❌ 导入失败", msg: "内容格式不正确，请确认粘贴/选择的是导出的树文件。", okText: "知道了", hideCancel: true });
-      return;
-    }
-    let items = Array.isArray(data) ? data : data.items;
-    try {
-      items = await Promise.all(items.map(async x => {
-        if (x.kind !== "photo") return x;
-        if (typeof x.img !== "string" || !/^data:image\/(jpeg|png|webp);base64,/.test(x.img)) throw Error("只允许内嵌照片");
-        const blob = await (await fetch(x.img)).blob();
-        const photo = await window.xmasSecurity.compressPhoto(blob);
-        return {...x,img:photo.dataUrl,ar:photo.ar};
-      }));
-      items = window.xmasSecurity.validateItems(items);
-    } catch(e) { alert("导入失败：" + e.message); return; }
-    if (!Array.isArray(items) || !items.every((x) => x && (x.kind === "gift" || x.kind === "photo"))) {
-      showDialog({ title: "❌ 导入失败", msg: "没有找到有效的挂件数据。", okText: "知道了", hideCancel: true });
-      return;
-    }
-    const ok = await showDialog({
-      title: "📥 导入这棵树？",
-      msg: `文件包含 ${items.length} 个挂件。\n\n导入会【替换】当前树上的 ${hangItems.length} 个挂件，确定继续吗？`,
-      okText: "替换导入", cancelText: "取消",
-    });
-    if (!ok) return;
-    // 给冲突的 id 重新编号，避免两边 id 重复
-    for (const it of items) {
-      if (hangItems.some((x) => x.id === it.id)) {
-        it.id = it.kind[0] + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      }
-    }
-    hangItems = items;
-    photoImgs.clear();
-    saveItems();
-    setPlaceMode(null);
-    showDialog({ title: "✅ 导入成功", msg: `树上现在有 ${hangItems.length} 个挂件，快去看看吧！`, okText: "去看看", hideCancel: true });
-  }
-
-
 
   // ================= 背景音乐：Web Audio 合成《Jingle Bells》，无需音频文件 =================
   const FREQ = { C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.0 };

@@ -21,13 +21,22 @@ python -m http.server 4173 --bind 127.0.0.1
 
 所有功能只使用相对路径，适用于 `/xmas-wish-tree/` 子路径。生产需要 HTTPS。
 
+本地云端验证还需在第二个终端启动独立来源（仅公开验证文件）：
+
+```powershell
+node scripts/verify-server.mjs
+```
+
+主站是 `http://127.0.0.1:4173/`，验证页位于 `http://127.0.0.1:4174/verify.html`。不要把两个服务合并到同一来源。
+
 ## 2. Cloudflare Turnstile（免费）
 
 1. 登录 Cloudflare Dashboard → **Turnstile** → **Add widget / 添加小组件**。无需把域名 DNS 迁移到 Cloudflare。
 2. 名称 `xmas-wish-tree`；Widget Mode 选 **Managed**。
-3. Hostname 添加 `weishengwu6.github.io`，不要填 URL 路径。需要本地真实验证时另建测试 widget 并按 Cloudflare 控制台规则加入本地测试主机，不把测试密钥用于生产。
+3. Hostname 添加实际验证站点域名，不要填协议、端口或 URL 路径。本地真实验证时将 `127.0.0.1` 加入 Hostname Management；用 localhost 打开时另加 `localhost`。建议生产与本地分开 widget，不把官方测试密钥用于生产。
 4. 创建后获得 **Site Key** 和 **Secret Key**。将 Site Key 写入 `config.js` 的 `turnstileSiteKey`。Secret Key 只用于下一步 Supabase Auth 配置，绝不放入仓库、前端、URL 或截图。
-5. 当前验证 iframe 是 `sandbox="allow-scripts"` 的独立不透明来源。必须用真实 widget 验证成功、失败、取消、超时和微信浏览器场景。如果 Turnstile 对不透明来源的挑战不能通过，不要增加 `allow-same-origin`；改为独立无敏感内容的验证 origin 后再验收。不可为了上线去掉隔离。
+5. 真实测试发现不透明来源会导致 Turnstile 拒绝 `null` 来源消息。当前改为**独立 origin**，iframe 使用 `sandbox="allow-scripts allow-same-origin"`，靠跨来源隔离阻止第三方脚本读取父页面。代码拒绝把验证页配置到主站同一 origin。不能将同一账号 GitHub Pages 下另一个仓库路径当作独立来源。
+6. 正式部署前，将 `verify.html`、`verify.js` 两个公共静态文件托管到你控制的独立 HTTPS 来源（如单独的免费 Cloudflare Pages 静态项目，无需 Functions/R2）。不把主站内容、配置、备份或密钥放在那里。把完整验证页 URL 写入 `config.js` 的 `verificationUrl`，并将该**确切来源**加入 `index.html` CSP 的 `frame-src`。Cloudflare 小组件 Hostname Management 同样加入该验证域名。未配置生产验证来源时，应用拒绝新的云端登录。
 
 官方步骤：[Turnstile get started](https://developers.cloudflare.com/turnstile/get-started/)。
 
@@ -44,6 +53,8 @@ python -m http.server 4173 --bind 127.0.0.1
 官方说明：[匿名认证](https://supabase.com/docs/guides/auth/auth-anonymous)、[CAPTCHA 配置](https://supabase.com/docs/guides/auth/auth-captcha)。匿名身份在数据库中属于 `authenticated` 角色，不能给所有 authenticated 用户开放树数据。
 
 ## 4. 初始化数据库
+
+已初始化的项目请在 SQL Editor 运行最新版 `supabase/upgrade-stable-recovery.sql`。该脚本只更新 RPC，将每个身份可拥有的云端树限制为 2 棵，保留已有云端树及当前有效的管理凭证。之前执行过旧版本也可以运行本次更新。新项目直接使用完整的 `supabase/schema.sql`。
 
 1. 首先确认没有需要保留的同名业务表。本脚本是**新业务结构的一次性初始化**，不是可反复执行的迁移，不会主动删除旧表。
 2. **SQL Editor → New query**，粘贴仓库完整 `supabase/schema.sql`，以默认 postgres 身份运行。不要只执行其中一部分，不关闭 RLS。

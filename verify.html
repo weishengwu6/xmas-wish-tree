@@ -1,1 +1,26 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src https://challenges.cloudflare.com; style-src 'unsafe-inline';"><title>安全验证</title></head><body><p>请完成安全验证后返回圣诞树。</p><div id="challenge"></div><script src="verify.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src https://challenges.cloudflare.com; style-src 'unsafe-inline';">
+  <title>安全验证</title>
+  <style>
+    html { color-scheme: dark; }
+    body { margin: 0; background: transparent; color: #d0ddd7; font: 13px/1.6 system-ui, sans-serif; }
+    #verificationContent { display: grid; justify-items: center; gap: 10px; padding: 2px 0; }
+    #verificationStatus { margin: 0; text-align: center; overflow-wrap: anywhere; }
+    #verificationStatus[data-error] { color: #f4c3b6; }
+    #challenge { max-width: 100%; }
+    #challenge:empty { display: none; }
+  </style>
+</head>
+<body>
+  <div id="verificationContent">
+    <p id="verificationStatus" role="status">正在加载验证，请稍候…</p>
+    <div id="challenge"></div>
+  </div>
+  <script src="verify.js"></script>
+</body>
+</html>

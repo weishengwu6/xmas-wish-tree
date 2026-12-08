@@ -30,3 +30,16 @@ test('multi-device additions merge; edit/edit and delete/edit stop',()=>{
  assert.deepEqual(merge([gift('a')],[],[gift('a','右')]).conflicts,['a']);
  assert.equal(merge([gift('a')],[],[gift('a')]).items.length,0);
 });
+test('gift photos use the same encrypted slots and shared photo limit',async()=>{
+ const key=randomSecret(),id=crypto.randomUUID();
+ const attachment={...gift('g'),img:'data:image/jpeg;base64,/9j/2Q==',ar:1};
+ const photo={id:'p',kind:'photo',theta:0,yNorm:.3,img:attachment.img,ar:1,caption:''};
+ const packed=await pack(key,id,[attachment,photo,gift('plain')]);
+ assert.deepEqual(packed.wire.photos.map(item=>item.id),['g','p']);
+ assert.ok(!JSON.stringify(packed.wire).includes(attachment.img));
+ assert.deepEqual(await unpack(key,id,packed.wire),[attachment,photo,gift('plain')]);
+ await assert.rejects(unpack(key,id,{...packed.wire,photos:packed.wire.photos.slice(1)}),/照片数据不完整/);
+ const photos=Array.from({length:10},(_,i)=>({...photo,id:'p'+i}));
+ assert.throws(()=>validateItems([...photos,attachment]),/最多 10 张/);
+ assert.throws(()=>validateItems([{...attachment,img:'https://example.org/image.jpg'}]));
+});

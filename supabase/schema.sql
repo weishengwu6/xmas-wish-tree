@@ -143,7 +143,7 @@ begin
   if op='create' then
    if tr.id is not null then raise exception '编号已存在'; end if;
    if not lim.cloud_enabled then raise exception '云端新增已暂停，请使用本地模式'; end if;
-   if (select count(*) from public.trees where owner_id=u)>=3 then raise exception '每人最多创建 3 棵树'; end if;
+   if (select count(*) from public.trees where owner_id=u)>=2 then raise exception '最多拥有 2 棵云端树。请先删除一棵已有的树，再保存新树。'; end if;
    total:=private.payload_size(p->'payload');
    if lim.used_bytes+total>least(lim.max_bytes,lim.db_ceiling) or pg_database_size(current_database())>367001600 then raise exception '云端容量接近安全上限，请使用本地模式'; end if;
    insert into public.trees(id,owner_id,content,recovery_hash) values(t,u,p#>'{payload,content}',private.secret_hash(p->>'recovery'));
@@ -162,9 +162,11 @@ begin
    return jsonb_build_object('role',sh.role);
   end if;
   if op='recover' then
+   if p ? 'next' then raise exception '页面版本过旧，请刷新后重新打开管理链接'; end if;
    if tr.id is null or tr.recovery_hash is distinct from private.secret_hash(p->>'token') then raise exception '管理凭证无效'; end if;
-   if tr.owner_id<>u and (select count(*) from public.trees where owner_id=u)>=3 then raise exception '管理树数量已达 3 棵'; end if;
-   update public.trees set owner_id=u,recovery_hash=private.secret_hash(p->>'next') where id=t;
+   if tr.owner_id=u then return jsonb_build_object('ok',true); end if;
+   if (select count(*) from public.trees where owner_id=u)>=2 then raise exception '已拥有 2 棵云端树。请先腾出一个名额，再恢复这棵树。'; end if;
+   update public.trees set owner_id=u where id=t;
    update public.tree_shares set active=false where tree_id=t;
    delete from public.tree_members where tree_id=t;
    return jsonb_build_object('ok',true);

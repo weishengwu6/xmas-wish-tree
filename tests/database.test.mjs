@@ -58,21 +58,33 @@ test('database permissions, quotas, recovery, revocation and stale writes',async
   const shares=await call(owner,'shares',{id});await call(owner,'revoke',{id,share:shares.find(x=>x.role==='view').id});
   assert.ok((await call(viewer,'get',{id})).error);assert.ok((await call(viewer,'join',{id,token:viewToken})).error);
  });
- await t.test('recovery transfers management, consumes old token and removes invitations',async()=>{
-  const next=randomSecret();assert.ok((await call(outsider,'recover',{id,token:randomSecret(),next})).error);
-  assert.equal((await call(outsider,'recover',{id,token:recovery,next})).ok,true);
+ await t.test('recovery transfers management, retains the credential and removes invitations',async()=>{
+  await db.exec(await readFile(new URL('../supabase/upgrade-stable-recovery.sql',import.meta.url),'utf8'));
+  assert.ok((await call(outsider,'recover',{id,token:randomSecret()})).error);
+  assert.match((await call(outsider,'recover',{id,token:recovery,next:randomSecret()})).error,/版本过旧/);
+  assert.equal((await call(owner,'recover',{id,token:recovery})).ok,true);
+  assert.equal((await call(editor,'get',{id})).role,'edit');
+  assert.equal((await call(outsider,'recover',{id,token:recovery})).ok,true);
   assert.ok((await call(owner,'get',{id})).error);assert.ok((await call(editor,'get',{id})).error);
-  assert.ok((await call(owner,'recover',{id,token:recovery,next:randomSecret()})).error);
+  assert.equal((await call(owner,'recover',{id,token:recovery})).ok,true);
+  assert.ok((await call(outsider,'get',{id})).error);
+  assert.equal((await call(outsider,'recover',{id,token:recovery})).ok,true);
   assert.equal((await call(outsider,'get',{id})).role,'owner');
  });
  await t.test('owner rotation invalidates all old invitations and revision',async()=>{
   await call(outsider,'share',{id,token:viewToken,role:'view'});await call(viewer,'join',{id,token:viewToken});
   assert.equal((await call(outsider,'rotate',{id,revision:3,payload,recovery:randomSecret()})).revision,4);
+  assert.ok((await call(owner,'recover',{id,token:recovery})).error);
   assert.ok((await call(viewer,'get',{id})).error);assert.ok((await call(viewer,'join',{id,token:viewToken})).error);
  });
- await t.test('max three trees, global quota, pause and deletion accounting',async()=>{
-  for(let i=0;i<2;i++)assert.equal((await call(outsider,'create',{id:crypto.randomUUID(),recovery:randomSecret(),payload})).revision,0);
-  assert.match((await call(outsider,'create',{id:crypto.randomUUID(),recovery:randomSecret(),payload})).error,/3/);
+ await t.test('two owned trees per identity, quota released after deletion, and global capacity',async()=>{
+  const second=crypto.randomUUID(), third=crypto.randomUUID(), other=crypto.randomUUID(), otherRecovery=randomSecret();
+  assert.equal((await call(outsider,'create',{id:second,recovery:randomSecret(),payload})).revision,0);
+  assert.match((await call(outsider,'create',{id:third,recovery:randomSecret(),payload})).error,/最多拥有 2 棵/);
+  assert.equal((await call(owner,'create',{id:other,recovery:otherRecovery,payload})).revision,0);
+  assert.match((await call(outsider,'recover',{id:other,token:otherRecovery})).error,/已拥有 2 棵/);
+  assert.equal((await call(outsider,'delete',{id:second})).ok,true);
+  assert.equal((await call(outsider,'create',{id:third,recovery:randomSecret(),payload})).revision,0);
   await db.exec('update private.limits set db_ceiling=used_bytes');
   assert.match((await call(owner,'create',{id:crypto.randomUUID(),recovery:randomSecret(),payload})).error,/容量/);
   const before=(await db.query('select used_bytes from private.limits')).rows[0].used_bytes;

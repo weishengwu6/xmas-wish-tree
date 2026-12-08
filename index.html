@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: https://goargvudunptbdesqqyi.supabase.co; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';">
-<link rel="stylesheet" href="app.css">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: https://goargvudunptbdesqqyi.supabase.co; frame-src 'self' http://127.0.0.1:4174 http://localhost:4174; object-src 'none'; base-uri 'none'; form-action 'none';">
+<link rel="stylesheet" href="app.css?v=20261208-gift-photo">
 <title>🎄 我们的圣诞愿望树</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -187,85 +187,6 @@
     pointer-events: none;   /* 纯提示，不挡按钮点击 */
   }
 
-  /* ---------- 对话框 ---------- */
-  .overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 30;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    background: rgba(0, 0, 0, .55);
-    backdrop-filter: blur(3px);
-  }
-  .overlay.show { display: flex; }
-  .dialog {
-    width: min(90vw, 380px);
-    max-height: 88vh;
-    overflow: auto;
-    padding: 22px;
-    color: #fff;
-    background: linear-gradient(160deg, #2b2140, #1a1530);
-    border: 1px solid rgba(255, 213, 79, .35);
-    border-radius: 16px;
-    box-shadow: 0 10px 40px rgba(0, 0, 0, .5);
-  }
-  .dialog-title { margin-bottom: 12px; font-size: 17px; color: #ffd54f; }
-  .dialog-msg {
-    max-height: 40vh;
-    overflow: auto;
-    font-size: 15px;
-    line-height: 1.8;
-    white-space: pre-wrap;
-  }
-  .dialog textarea {
-    width: 100%;
-    height: 90px;
-    padding: 10px;
-    font-size: 14px;
-    font-family: inherit;
-    color: #fff;
-    resize: none;
-    background: rgba(255, 255, 255, .08);
-    border: 1px solid rgba(255, 255, 255, .25);
-    border-radius: 10px;
-    outline: none;
-  }
-  .dialog textarea:focus { border-color: #ffd54f; }
-  .dialog-btns { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
-  .dialog-btns button {
-    padding: 8px 18px;
-    font-size: 14px;
-    border: none;
-    border-radius: 999px;
-    cursor: pointer;
-  }
-  .btn-ghost { color: #fff; background: rgba(255, 255, 255, .14); }
-  .btn-gold { color: #4a2b00; font-weight: bold; background: linear-gradient(90deg, #ffd54f, #ffb300); }
-
-  /* ---------- 照片灯箱 ---------- */
-  .lightbox {
-    position: fixed;
-    inset: 0;
-    z-index: 30;
-    display: none;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    background: rgba(0, 0, 0, .78);
-    cursor: zoom-out;
-  }
-  .lightbox.show { display: flex; }
-  .lightbox img {
-    max-width: 86vw;
-    max-height: 72vh;
-    border: 4px solid #fff;
-    border-radius: 8px;
-    box-shadow: 0 12px 50px rgba(0, 0, 0, .6);
-  }
-  .lightbox-caption { color: #ffd54f; font-size: 15px; }
-  .lightbox-hint { color: rgba(255, 255, 255, .5); font-size: 12px; }
 </style>
 </head>
 <body>
@@ -273,6 +194,14 @@
   <canvas id="tree3d"></canvas>
 
   <div class="greeting">Merry Christmas · 圣诞快乐 🎅</div>
+  <nav id="cloudbar" aria-label="圣诞树操作">
+    <div class="tree-actions">
+      <button id="goHome">主页</button>
+      <button id="syncNow">保存</button>
+      <button id="shareTree">分享</button>
+    </div>
+    <span id="syncStatus" role="status" aria-live="polite"></span>
+  </nav>
 
   <canvas id="fx"></canvas>
   <button class="music-btn" id="musicBtn">🎵 播放音乐</button>
@@ -282,51 +211,67 @@
   <div class="toolbar">
     <button id="btnGift">🎁 挂礼物</button>
     <button id="btnPhoto">📷 挂照片</button>
-    <button id="btnManage">🗑 管理</button>
-    <button id="btnExport">📤 导出树</button>
-    <button id="btnImport">📥 导入树</button>
+    <button id="btnManage"><span aria-hidden="true">🗑️</span> 删除挂件</button>
   </div>
-  <input type="file" id="fileInput" accept="image/*" hidden>
-  <input type="file" id="importInput" accept=".json,application/json" hidden>
+  <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" hidden>
   <div class="place-hint" id="placeHint"></div>
 
-  <div class="overlay" id="overlay">
-    <div class="dialog">
-      <div class="dialog-title" id="dlgTitle"></div>
-      <div class="dialog-msg" id="dlgMsg"></div>
-      <textarea id="dlgInput"></textarea>
-      <div class="dialog-btns">
-        <button class="btn-ghost" id="dlgCancel">取消</button>
-        <button class="btn-gold" id="dlgOk">确定</button>
+  <dialog class="modal-card overlay" id="overlay" aria-labelledby="dlgTitle" aria-describedby="dlgMsg">
+    <h2 class="modal-title" id="dlgTitle"></h2>
+    <p class="modal-copy" id="dlgMsg"></p>
+    <img id="dlgGiftImage" class="gift-preview" alt="礼物附带的照片" hidden>
+    <textarea class="modal-input" id="dlgInput" aria-labelledby="dlgTitle"></textarea>
+    <div id="giftAttachment" class="gift-attachment" hidden>
+      <input id="giftPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+      <div class="gift-attachment-actions">
+        <button class="modal-secondary" id="giftPhotoPick" type="button">附加照片</button>
+        <button class="modal-secondary" id="giftPhotoRemove" type="button" hidden>移除照片</button>
       </div>
+      <img id="giftPhotoPreview" class="gift-preview" alt="附图预览" hidden>
+      <p id="giftPhotoStatus" class="modal-copy" role="status"></p>
     </div>
-  </div>
+    <div class="modal-footer">
+      <button class="modal-secondary" id="dlgCancel">取消</button>
+      <button class="modal-primary" id="dlgOk">确定</button>
+    </div>
+  </dialog>
 
-  <div class="lightbox" id="lightbox">
-    <img id="lightboxImg" alt="照片">
-    <div class="lightbox-caption" id="lightboxCaption"></div>
-    <div class="lightbox-hint">点击任意处关闭</div>
-  </div>
+  <dialog class="modal-card lightbox" id="lightbox" aria-label="照片预览">
+    <button class="modal-dismiss" id="lightboxClose" aria-label="关闭照片">×</button>
+    <figure>
+      <img id="lightboxImg" alt="树上的照片">
+      <figcaption class="lightbox-caption" id="lightboxCaption"></figcaption>
+    </figure>
+  </dialog>
 
 
 
 
 
 <section id="home" aria-label="首页"><div class="home-inner">
- <div class="eyebrow">A LITTLE CHRISTMAS MAGIC</div><h1>把心愿，挂在星光里 🎄</h1>
- <p>一棵属于你的圣诞树，珍藏照片、礼物和想说的话。<br>无需注册，从这台设备开始，也可以邀请远方的人。</p>
- <div class="home-grid"><article class="card"><h2>🌲 先留在这里</h2><p>不用联网，不上传内容。在自己的设备上装扮一棵树。</p><button id="newLocal">创建本地树</button><button class="secondary" id="closeHome">看看圣诞树</button></article>
- <article class="card"><h2>☁ 一起过圣诞</h2><p>内容先加密再保存。请单独保管管理凭证，以便换设备后回来。</p><button id="newCloud">将当前树存到云端</button><button class="secondary" id="joinTree">打开分享 / 恢复链接</button></article></div>
- <article class="card"><h2>我的圣诞树</h2><div class="tree-list" id="myTrees"></div><p class="small">这里列出这台设备记住的树。换设备请使用管理凭证或邀请链接。</p></article>
- <p class="small">原来的本地照片和礼物会保留。云端不可用时，仍可使用本地树。</p><div class="actions"><button class="secondary" id="homeHelp">使用帮助与隐私</button></div>
+ <header class="home-hero">
+  <div class="home-ornament" aria-hidden="true">🎄</div>
+  <h1>把心愿，挂在星光里</h1>
+  <p>挂上照片和礼物，和喜欢的人一起装点圣诞树。</p>
+  <div class="home-actions">
+   <button id="newCloud"><span aria-hidden="true">＋</span> 新建树</button>
+   <button id="joinTree"><span aria-hidden="true">↗</span> 打开树</button>
+  </div>
+ </header>
+ <section class="home-library" aria-labelledby="myTreesTitle">
+  <h2 id="myTreesTitle">我的圣诞树</h2>
+  <div class="tree-list" id="myTrees"></div>
+ </section>
+ <footer class="home-footer"><button id="homeHelp">帮助与隐私</button></footer>
 </div></section>
-<nav id="cloudbar" aria-label="数据管理">
- <span id="syncStatus" role="status" aria-live="polite">本地模式 · 内容留在这台设备</span>
- <button id="goHome">首页 / 我的树</button><button id="toLocal">保留本地副本</button><button id="toCloud">存到云端</button><button id="syncNow">同步</button><button id="shareTree">分享</button><button id="credentials">管理凭证</button><button id="backup">加密备份</button><button id="restore">恢复备份</button><button id="privacy">隐私 / 帮助</button><button id="deleteTree">删除树</button>
-</nav>
-<dialog id="panel" aria-labelledby="panelTitle"><h2 id="panelTitle"></h2><p id="panelText"></p><textarea id="panelValue" aria-label="链接或凭证" spellcheck="false" autocapitalize="off"></textarea><div class="actions" id="panelActions"></div><div class="actions"><button class="secondary" id="panelClose">关闭</button></div></dialog>
-<input id="backupFile" type="file" accept=".json" hidden>
-<script src="legacy.js"></script><script type="module" src="app.js"></script>
+<dialog class="modal-card" id="panel" aria-labelledby="panelTitle" aria-describedby="panelText">
+ <button class="modal-dismiss" id="panelClose" aria-label="关闭">×</button>
+ <h2 class="modal-title" id="panelTitle"></h2>
+ <p class="modal-copy" id="panelText"></p>
+ <textarea class="modal-input" id="panelValue" aria-label="链接或凭证" spellcheck="false" autocapitalize="off"></textarea>
+ <div class="modal-options" id="panelActions"></div>
+</dialog>
+<script src="legacy.js?v=20261208-gift-cancel"></script><script type="module" src="app.js?v=20261208-gift-photo"></script>
 
 </body>
 </html>

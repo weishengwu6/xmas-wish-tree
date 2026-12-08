@@ -28,16 +28,20 @@ export function validateItems(items) {
     ids.add(x.id);
     const text = v => { if (v != null && (typeof v !== 'string' || v.length > 2000)) throw Error('每段文字最多 2000 字'); return v || ''; };
     const common = {id:x.id, kind:x.kind, theta:x.theta, yNorm:x.yNorm};
-    if (x.kind === 'gift') return {...common,msg:text(x.msg),color:/^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#e53935'};
+    const item=x.kind==='gift'
+      ? {...common,msg:text(x.msg),color:/^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#e53935'}
+      : {...common,caption:text(x.caption)};
+    if (x.kind==='gift' && x.img==null && x.ar==null) return item;
     if (++photos > 10 || typeof x.img !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(x.img)) throw Error('最多 10 张照片，仅接受重新编码的 JPEG');
     const bytes = Uint8Array.from(atob(x.img.split(',')[1]), c => c.charCodeAt(0));
     if (bytes.length > MAX_PHOTO || bytes[0] !== 255 || bytes[1] !== 216 || !Number.isFinite(x.ar) || x.ar <= 0 || x.ar > 100) throw Error('照片无效或超过 100 KB');
-    return {...common,img:x.img,ar:x.ar,caption:text(x.caption)};
+    if (x.kind==='photo') return {...common,img:x.img,ar:x.ar,caption:item.caption};
+    return {...item,img:x.img,ar:x.ar};
   });
 }
 export async function pack(key, treeId, items, previous = null) {
   const clean = validateItems(items), photos = [];
-  for (const x of clean) if (x.kind === 'photo') {
+  for (const x of clean) if (x.img) {
     const bytes = Uint8Array.from(atob(x.img.split(',')[1]), c => c.charCodeAt(0));
     const digest = b64(await crypto.subtle.digest('SHA-256', bytes));
     // Content hashes remain local; unchanged ciphertext avoids redundant uploads.
@@ -51,7 +55,8 @@ export async function pack(key, treeId, items, previous = null) {
 }
 export async function unpack(key, treeId, wire) {
   const items = JSON.parse(dec.decode(await open(key, wire.content, `xmas:1:${treeId}:content`)));
-  for (const x of items) if (x.kind === 'photo') {
+  // Aspect ratio marks a gift attachment in the encrypted metadata.
+  for (const x of items) if (x.kind === 'photo' || (x.kind==='gift' && x.ar!=null)) {
     const photo = wire.photos.find(p => p.id === x.id);
     if (!photo) throw Error('照片数据不完整');
     const bytes = await open(key, photo.box, `xmas:1:${treeId}:photo:${x.id}`);
