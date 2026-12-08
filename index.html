@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: https://goargvudunptbdesqqyi.supabase.co; frame-src 'self' http://127.0.0.1:4174 http://localhost:4174 https://tight-morning-a32e.2155944886.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none';">
-<link rel="stylesheet" href="app.css?v=20261208-gift-photo">
+<link rel="stylesheet" href="app.css?v=20261208-placement">
 <title>🎄 我们的圣诞愿望树</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -97,24 +97,6 @@
   }
   .music-btn:hover { background: rgba(255, 255, 255, .25); transform: scale(1.05); }
 
-  /* ---------- 提示文字 ---------- */
-  .hint {
-    position: fixed;
-    bottom: 14px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 20;
-    color: rgba(255, 255, 255, .55);
-    font-size: 13px;
-    letter-spacing: 2px;
-    animation: hintPulse 2.5s ease-in-out infinite;
-    pointer-events: none;
-  }
-  @keyframes hintPulse {
-    0%, 100% { opacity: .45; }
-    50%      { opacity: .9; }
-  }
-
   /* ---------- 屏幕提示条（错误诊断） ---------- */
   .toast {
     position: fixed;
@@ -168,25 +150,6 @@
     border-color: #ffd54f;
   }
 
-  /* ---------- 放置模式提示 ---------- */
-  .place-hint {
-    position: fixed;
-    top: 20px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 20;
-    display: none;
-    padding: 8px 18px;
-    color: #ffd54f;
-    font-size: 14px;
-    letter-spacing: 1px;
-    background: rgba(0, 0, 0, .45);
-    border: 1px solid rgba(255, 213, 79, .4);
-    border-radius: 999px;
-    backdrop-filter: blur(4px);
-    pointer-events: none;   /* 纯提示，不挡按钮点击 */
-  }
-
 </style>
 </head>
 <body>
@@ -200,12 +163,15 @@
       <button id="syncNow">保存</button>
       <button id="shareTree">分享</button>
     </div>
-    <span id="syncStatus" role="status" aria-live="polite"></span>
+    <div class="tree-feedback">
+      <span id="syncStatus" role="status"></span>
+      <span id="placeHint" role="status"></span>
+    </div>
+    <p class="scene-tip">点击夜空放烟花</p>
   </nav>
 
   <canvas id="fx"></canvas>
   <button class="music-btn" id="musicBtn">🎵 播放音乐</button>
-  <div class="hint">✨ 用左侧按钮把礼物和照片挂上树 · 点击夜空放烟花 ✨</div>
   <div class="toast" id="toast"></div>
 
   <div class="toolbar">
@@ -214,7 +180,6 @@
     <button id="btnManage"><span aria-hidden="true">🗑️</span> 删除挂件</button>
   </div>
   <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" hidden>
-  <div class="place-hint" id="placeHint"></div>
 
   <dialog class="modal-card overlay" id="overlay" aria-labelledby="dlgTitle" aria-describedby="dlgMsg">
     <h2 class="modal-title" id="dlgTitle"></h2>
@@ -271,7 +236,7 @@
  <textarea class="modal-input" id="panelValue" aria-label="链接或凭证" spellcheck="false" autocapitalize="off"></textarea>
  <div class="modal-options" id="panelActions"></div>
 </dialog>
-<script src="legacy.js?v=20261208-gift-cancel"></script><script type="module" src="app.js?v=20261208-release"></script>
+<script src="legacy.js?v=20261208-placement"></script><script type="module" src="app.js?v=20261208-release"></script>
 
 </body>
 </html>

@@ -30,6 +30,20 @@ try{
   const actionBounds=await page.locator('.tree-actions').boundingBox();
   assert.ok(actionBounds.y>=greetingBounds.y+greetingBounds.height);
   assert.ok(actionBounds.y+actionBounds.height<=viewport.height);
+  async function checkPlacementHint(text){
+   const hint=page.locator('#placeHint');
+   assert.equal(await hint.innerText(),text);
+   assert.equal(await hint.isVisible(),true);
+   const hintBounds=await hint.boundingBox();
+   const bounds=await page.locator('.tree-actions').boundingBox();
+   assert.ok(hintBounds.y>=bounds.y+bounds.height);
+   assert.ok(hintBounds.height<=36 && hintBounds.y+hintBounds.height<=viewport.height);
+  }
+  await checkPlacementHint('点树上想挂礼物的位置');
+  await page.click('#btnManage');
+  await checkPlacementHint('点选要删除的挂件，再确认删除');
+  await page.screenshot({path:`test-results/placement-${viewport.width}.png`});
+  await page.click('#btnGift');
   const canvas=page.locator('#tree3d'),rect=await canvas.boundingBox();
   await page.mouse.click(rect.x+rect.width*.5,rect.y+rect.height*.5);
   await page.waitForSelector('#overlay[open]');

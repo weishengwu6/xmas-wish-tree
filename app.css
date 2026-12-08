@@ -1,8 +1,8 @@
 :root{color-scheme:dark}button,input,textarea{font:inherit}button{cursor:pointer;min-height:44px}button:disabled{opacity:.45;cursor:default}[hidden]{display:none!important}
 
-.small{font-size:13px}.hint{bottom:110px;font-size:11px;max-width:92vw;text-align:center;width:100%}.toast{bottom:145px}.toolbar{top:76px}.music-btn{top:18px}
-@media(max-width:560px){.toolbar{left:8px;top:60px}.toolbar button{font-size:12px;padding:7px 10px;min-height:38px}.music-btn{right:8px;top:10px}.place-hint{bottom:140px!important}}
-@media(prefers-reduced-motion:reduce){.snowflake{display:none}.greeting,.hint{animation:none}}
+.small{font-size:13px}.toolbar{top:76px}.music-btn{top:18px}
+@media(max-width:560px){.toolbar{left:8px;top:60px}.toolbar button{font-size:12px;padding:7px 10px;min-height:38px}.music-btn{right:8px;top:10px}}
+@media(prefers-reduced-motion:reduce){.snowflake{display:none}.greeting{animation:none}}
 
 
 
@@ -14,8 +14,7 @@
 
 
 
-.hint{bottom:80px}.toast{bottom:110px}
-@media(max-width:560px){.place-hint{bottom:105px!important}}
+.toast{bottom:110px}
 
 #home {
   position: fixed;
@@ -167,14 +166,20 @@
   border-color: rgba(255,255,255,.5);
 }
 .tree-actions button:focus-visible { outline: 2px solid #ffd54f; outline-offset: 2px; }
-#syncStatus {
-  display: block;
+.tree-feedback {
+  display: grid;
   min-height: 1.5em;
   margin-top: 7px;
-  color: #e5d8ba;
   font-size: 12px;
   line-height: 1.5;
 }
+.tree-feedback > span { grid-area: 1 / 1; }
+#syncStatus { color: #e5d8ba; }
+#placeHint { color: #ffdc82; visibility: hidden; }
+.tree-feedback.placing #syncStatus { visibility: hidden; }
+.tree-feedback.placing #placeHint { visibility: visible; }
+.scene-tip { margin-top: 8px; color: #b3c0c5; font-size: 11px; }
+@media(max-width:560px){ .scene-tip { display: none; } }
 
 
 

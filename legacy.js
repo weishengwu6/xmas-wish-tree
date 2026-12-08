@@ -536,6 +536,7 @@
   const btnManage = document.getElementById("btnManage");
   const fileInput = document.getElementById("fileInput");
   const placeHint = document.getElementById("placeHint");
+  const treeFeedback = placeHint.parentElement;
 
   let placeMode = null;        // null | "gift" | "photo" | "manage"
   let pendingPhoto = null;     // 已选择、待挂到树上的照片 {dataUrl, ar}
@@ -647,11 +648,11 @@
     btnPhoto.classList.toggle("active", m === "photo");
     btnManage.classList.toggle("active", m === "manage");
     tc.style.cursor = m === "gift" || m === "photo" ? "crosshair" : m === "manage" ? "pointer" : "default";
-    placeHint.style.display = m ? "block" : "none";
+    treeFeedback.classList.toggle("placing", Boolean(m));
     placeHint.textContent =
-      m === "gift" ? "🎁 点击树上的位置挂上礼物（再点按钮取消）" :
-      m === "photo" ? "📷 点击树上的位置挂上照片（再点按钮取消）" :
-      m === "manage" ? "🗑 点击要删除的礼物或照片，再确认删除" : "";
+      m === "gift" ? "点树上想挂礼物的位置" :
+      m === "photo" ? "点树上想挂照片的位置" :
+      m === "manage" ? "点选要删除的挂件，再确认删除" : "";
     if (m !== "photo") pendingPhoto = null;
   }
   btnGift.addEventListener("click", () => {photoSelection++;setPlaceMode(placeMode === "gift" ? null : "gift");});
