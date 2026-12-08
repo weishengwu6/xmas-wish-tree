@@ -1,5 +1,6 @@
 -- Existing installations: run in Supabase SQL Editor to update recovery and the two-tree limit.
 -- Replaces the RPC only. Existing trees, hashes, invitations and content are preserved.
+-- Synced with supabase/schema.sql public.tree_api (drift is checked by tests/database.test.mjs).
 begin;
 create or replace function public.tree_api(op text,p jsonb default '{}'::jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$

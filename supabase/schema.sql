@@ -116,6 +116,7 @@ $$;
 
 -- All mutation paths are serialized through one global quota row, then tree row.
 -- Global serialization is deliberate for the expected small Free-tier workload.
+-- Keep public.tree_api identical to supabase/upgrade-stable-recovery.sql (enforced by tests/database.test.mjs).
 create function public.tree_api(op text,p jsonb default '{}'::jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare u uuid:=auth.uid(); t uuid; tr public.trees; sh public.tree_shares; role_name text;

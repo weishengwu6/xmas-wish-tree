@@ -14,7 +14,19 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
-      - name: Check published verifier assets
-        run: node tests/production-verifier.mjs
       - run: npx playwright install --with-deps chromium
       - run: node tests/browser.mjs
+
+  # Checks the live external verifier deployment against repo source.
+  # Separated with continue-on-error so external Worker downtime or
+  # pre-deploy PR edits to verify.js do not block code CI.
+  verify-published:
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check published verifier assets
+        run: node tests/production-verifier.mjs

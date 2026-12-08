@@ -103,3 +103,18 @@ update private.limits set cloud_enabled=false where id=true;
 6. 上线后重新执行两身份隔离和只读 API 验证；保存发布前提交 SHA，发现问题可回退静态页面，但不要删除本地数据键或自动回退数据库内容。
 
 未完成控制台配置前，本地模式可继续使用；云端按钮会提示配置未完成。没有升级付费套餐的步骤。
+
+## 7. 修改域名 / 验证来源 / Supabase 项目核对清单
+
+更换主站部署域名、独立验证页来源（Cloudflare Workers / Pages）或 Supabase 项目时，请逐项核对以下位置，避免遗漏导致登录或 CSP 失败：
+
+- [ ] `config.js`：更新 `url`（Supabase Project URL）、`publishableKey`、`turnstileSiteKey`、`verificationUrl`。
+- [ ] `index.html`（第 7 行 CSP meta）：
+  - 更新 `connect-src` 中的 Supabase 项目 origin；
+  - 更新 `frame-src` 中的独立验证页 origin。
+- [ ] `verify.js`（第 12 行）：更新允许的父页面 `parentOrigin`（主站域名），并重新发布 `verify.html` 与 `verify.js` 到独立验证站点。
+- [ ] `tests/production-verifier.mjs`（第 6 行）：更新默认 `appOrigin`（或通过环境变量 `APP_ORIGIN` 指定）。
+- [ ] **Cloudflare Turnstile → Hostname Management**：添加新的独立验证站点主机名（不含协议和路径）。
+- [ ] **Supabase → Authentication → URL Configuration**：更新 `Site URL` 为新的主站完整地址。
+- [ ] **Supabase → Authentication → Attack Protection (CAPTCHA)**：若更换了 Turnstile 小组件，同步更新 `Secret Key`。
+- [ ] 运行 `npm run check`、`npm test`、`node tests/browser.mjs` 和 `node tests/production-verifier.mjs` 复核。

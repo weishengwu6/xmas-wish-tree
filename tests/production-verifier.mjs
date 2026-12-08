@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {config} from '../config.js';
 
 const verifier=new URL(config.verificationUrl);
-const appOrigin='https://weishengwu6.github.io';
+const appOrigin=process.env.APP_ORIGIN||'https://weishengwu6.github.io';
 assert.equal(verifier.protocol,'https:');
 assert.notEqual(verifier.origin,appOrigin);
 

@@ -4,7 +4,15 @@ try {session=JSON.parse(localStorage.getItem('xmas.session') || 'null');} catch 
 let authJob;
 async function request(route, body, token) {
   const response = await fetch(config.url + route, {method:'POST',headers:{'Content-Type':'application/json',apikey:config.publishableKey,...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(25000)});
-  const data = await response.json();
+  const text = await response.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    const error = Error(response.ok ? '云端返回数据异常，请稍后重试' : `云端服务暂时不可用（${response.status}），请稍后重试`);
+    error.status = response.status;
+    throw error;
+  }
   if (!response.ok) {
     const message=data.msg || data.message || '云端暂时不可用';
     if(route==='/auth/v1/signup' && /(?:invalid|missing)-input-secret/.test(message)){
@@ -12,6 +20,7 @@ async function request(route, body, token) {
     }
     const error=Error(message);
     error.code=data.code;
+    error.status=response.status;
     throw error;
   }
   return data;
@@ -74,7 +83,13 @@ export async function authenticate() {
     let next;
     if(session?.refresh_token) {
       try {next=await request('/auth/v1/token?grant_type=refresh_token',{refresh_token:session.refresh_token});}
-      catch {throw Error('登录已失效，请导出备份和管理凭证，再在隐私设置中重置登录');}
+      catch(error) {
+        if(error.status>=400 && error.status<500){
+          resetSession();
+          throw Error('云端登录已失效，已自动重置本机登录。请重试以重新登录；已有树可用管理链接或邀请链接重新打开。');
+        }
+        throw Error('无法刷新云端登录，请检查网络后重试');
+      }
     } else next=await signInAnonymously();
     session={...next,expires_at:Date.now()/1000+next.expires_in};
     localStorage.setItem('xmas.session',JSON.stringify(session)); return session;

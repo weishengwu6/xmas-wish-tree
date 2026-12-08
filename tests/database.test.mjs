@@ -90,6 +90,15 @@ test('database permissions, quotas, recovery, revocation and stale writes',async
   const before=(await db.query('select used_bytes from private.limits')).rows[0].used_bytes;
   assert.equal((await call(outsider,'delete',{id})).ok,true);const after=(await db.query('select used_bytes from private.limits')).rows[0].used_bytes;assert.ok(Number(after)<Number(before));
  });
+ await t.test('schema.sql and upgrade-stable-recovery.sql keep tree_api in sync',async()=>{
+  const upgradeSql=await readFile(new URL('../supabase/upgrade-stable-recovery.sql',import.meta.url),'utf8');
+  const extractBody=source=>{
+   const match=source.replaceAll('\r\n','\n').match(/function public\.tree_api[\s\S]*?as \$\$([\s\S]*?)\$\$;/);
+   assert.ok(match,'public.tree_api body not found');
+   return match[1].trim();
+  };
+  assert.equal(extractBody(upgradeSql),extractBody(sql),'upgrade-stable-recovery.sql drifted from schema.sql');
+ });
  await t.test('failed capability guesses consume rate budget; private bucket closed',async()=>{
   for(let i=0;i<40;i++)await call(editor,'join',{id,token:randomSecret()});assert.match((await call(editor,'join',{id,token:randomSecret()})).error,/频繁/);
   assert.equal((await db.query("select public from storage.buckets where id='tree-photos'")).rows[0].public,false);

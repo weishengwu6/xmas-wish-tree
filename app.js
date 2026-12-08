@@ -24,12 +24,6 @@ function panel(title,text,{input=null,actions=[]}={}){
 const run=fn=>Promise.resolve().then(fn).catch(e=>{status('操作未完成；本机草稿仍保留');message(e.message||'操作失败，请稍后重试');});
 function setItems(items,options){window.treeBridge.set(items,options);}
 function currentItems(){return window.treeBridge.get();}
-async function decryptRemote(t,remote){
-  if(t.rotation){
-    try{const items=await unpack(t.rotation.key,t.id,remote.payload);t.key=t.rotation.key;t.recovery=t.rotation.recovery;delete t.rotation;persist();return items;}catch{}
-  }
-  return unpack(t.key,t.id,remote.payload);
-}
 function writable(){return !active || active.mode!=='cloud'||['owner','edit'].includes(active.role);}
 function controls(){
   for(const id of ['btnGift','btnPhoto','btnManage'])$(id).disabled=!writable()||saving;
@@ -139,7 +133,7 @@ async function refresh(){
   if(!active||active.mode!=='cloud')return;
   if(dirty)throw Error('你有未同步修改。请先同步；遇到冲突可选择保存本地副本。');
   const t=active,g=generation;const remote=await api('get',{id:t.id});
-  const items=await decryptRemote(t,remote);
+  const items=await unpack(t.key,t.id,remote.payload);
   if(g!==generation||dirty||saving)return;
   t.role=remote.role;t.revision=remote.revision;t.items=items;t.pending=false;base=structuredClone(items);t.base=base;
   setItems(items,{preservePlacement:writable()});persist();controls();status('云端已同步 · '+({owner:'管理者',edit:'可共同编辑',view:'只读访问'}[t.role]));
@@ -195,9 +189,9 @@ async function save(){
     status('正在加密并保存…');const remote=await api('get',{id:t.id});
     if(remote.revision!==t.revision){
       // Three-way merge is performed by stable item IDs. Same-item edits never silently win.
-      const theirs=await decryptRemote(t,remote),merged=merge(base,items,theirs);
+      const theirs=await unpack(t.key,t.id,remote.payload),merged=merge(base,items,theirs);
       if(merged.conflicts.length){panel('两台设备修改了同一个挂件','为避免覆盖，这次修改尚未上传。可以保留本机副本，或打开云端版本。',{actions:[['保留本地副本并打开',()=>activate(newLocal(items))],['放弃本次修改并获取云端',async()=>{dirty=false;try{await refresh();}catch(error){dirty=true;throw error;}finally{$('panel').close();}},true]]});return;}
-      if(g!==generation)return;validateItems(merged.items);items=merged.items;setItems(items,{preservePlacement:true});t.items=items;base=theirs;t.base=theirs;t.revision=remote.revision;dirty=true;persist();
+      if(g!==generation)return;items=validateItems(merged.items);setItems(items,{preservePlacement:true});t.items=items;base=theirs;t.base=theirs;t.revision=remote.revision;dirty=true;persist();
     }
     const packed=await pack(t.key,t.id,items,cache),result=await api('save',{id:t.id,revision:t.revision,payload:packed.wire});
     if(g!==generation)return;t.revision=result.revision;base=items;cache=packed.cache;
@@ -252,7 +246,7 @@ async function invite(role){
   updateCopyStatus(copied?'链接已自动复制':'自动复制未成功，可点击「复制链接」或长按复制。');
 }
 async function openLink(value){const u=new URL(value),f=new URLSearchParams(u.hash.slice(1)),id=f.get('tree'),key=f.get('key');
-  if(!/^[0-9a-f-]{36}$/i.test(id||'')||!key||! /^[A-Za-z0-9_-]{43}$/.test(key))throw Error('链接不完整，请确认包含 # 后面的内容');
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id||'')||!key||!/^[A-Za-z0-9_-]{43}$/.test(key))throw Error('链接不完整，请确认包含 # 后面的内容');
   if(dirty)throw Error('请先保存当前修改');
   const recovery=f.get('recover');
   const token=recovery||f.get('invite');if(!/^[A-Za-z0-9_-]{43}$/.test(token||''))throw Error('缺少访问凭证');

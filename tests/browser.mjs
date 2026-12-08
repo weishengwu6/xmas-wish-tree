@@ -5,6 +5,8 @@ import {resolve,extname} from 'node:path';
 import assert from 'node:assert/strict';
 import {database} from './harness.mjs';
 import {verificationServer} from '../scripts/verify-server.mjs';
+import {config} from '../config.js';
+const supabaseRoute=`${config.url}/**`;
 const verificationHost=verificationServer();await new Promise(r=>verificationHost.listen(0,'127.0.0.1',r));
 const verificationOrigin=`http://127.0.0.1:${verificationHost.address().port}`;
 const root=resolve('.'),mime={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
@@ -58,7 +60,7 @@ try{
   await page.mouse.click(rect.x+rect.width*.5,rect.y+rect.height*.5);
   await page.waitForSelector('#overlay.show');await page.fill('#dlgInput','<img src=x onerror=alert(1)> 圣诞愿望');await page.click('#dlgOk');
   assert.equal(await page.evaluate(()=>window.treeBridge.get().length),2);
-  const musicBefore=await page.locator('#musicBtn').innerText();await page.click('#musicBtn');await page.waitForTimeout(100);assert.notEqual(await page.locator('#musicBtn').innerText(),musicBefore);await page.click('#musicBtn');
+  const musicBefore=await page.locator('#musicBtn').innerText();await page.click('#musicBtn');await page.waitForTimeout(100);assert.notEqual(await page.locator('#musicBtn').innerText(),musicBefore);await page.click('#musicBtn');await page.waitForTimeout(60);assert.equal(await page.locator('#musicBtn').innerText(),musicBefore);await page.mouse.click(12,viewport.height-12);await page.waitForTimeout(60);assert.equal(await page.locator('#musicBtn').innerText(),musicBefore);
   // Canvas re-encoding, max size and photo placement.
   const jpeg=await page.evaluate(async()=>{const c=document.createElement('canvas');c.width=1600;c.height=1000;const ctx=c.getContext('2d');ctx.fillStyle='#d4af37';ctx.fillRect(0,0,c.width,c.height);return c.toDataURL('image/png').split(',')[1];});
   await page.locator('#fileInput').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:Buffer.from(jpeg,'base64')});
@@ -84,7 +86,7 @@ try{
   widgetRequests++;
   return route.fulfill({contentType:'text/javascript',body:`window.turnstile={render:(selector,options)=>{let isolated=false;try{parent.localStorage.getItem('xmas.v2')}catch{isolated=true}options.callback(isolated?'sandbox-isolated':'unsafe-parent-access')}};`});
  });
- await challengeContext.route('https://goargvudunptbdesqqyi.supabase.co/**',route=>{
+ await challengeContext.route(supabaseRoute,route=>{
   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'}});
   const headers={'access-control-allow-origin':'*'};
   if(route.request().url().endsWith('/rpc/tree_api')){
@@ -117,7 +119,7 @@ try{
  const client=async({expired=false}={})=>{
   const user=crypto.randomUUID(),context=await browser.newContext({viewport:{width:390,height:844}});
   await context.addInitScript(user=>localStorage.setItem('xmas.session',JSON.stringify({access_token:user,refresh_token:'fixture',expires_at:Date.now()/1000+3600})),user);
-  await context.route('https://goargvudunptbdesqqyi.supabase.co/**',async route=>{
+  await context.route(supabaseRoute,async route=>{
    const req=route.request();if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'}});
    const {op,p}=req.postDataJSON();requests.push({op,p});
    if(expired)return route.fulfill({

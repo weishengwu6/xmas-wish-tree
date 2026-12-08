@@ -453,7 +453,8 @@
   }
 
   function routeTap(cx, cy) {
-    if (!musicOn) startMusic();
+    // 首次点击夜空时自动启动音乐（满足浏览器自动播放策略）；若用户已手动暂停则不强行恢复
+    if (!musicOn && !musicUserPaused) startMusic();
     const rect = tc.getBoundingClientRect();
     // 显示尺寸可能被缩放，换算回 380×460 逻辑坐标
     const lx = (cx - rect.left) * (TW / rect.width);
@@ -760,46 +761,97 @@
     if (e.key === "Escape") setPlaceMode(null);
   });
 
-  // ================= 背景音乐：Web Audio 合成《Jingle Bells》，无需音频文件 =================
-  const FREQ = { C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.0 };
-  const BEAT = 0.36;  // 每拍秒数
+  // ================= 背景音乐：Web Audio 圣诞八音盒（平安夜 + We Wish You a Merry Christmas） =================
+  const NOTE_FREQ = {
+    F2: 87.31, G2: 98.00, A2: 110.00, B2: 123.47,
+    C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.00, A3: 220.00, B3: 246.94,
+    C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, B4: 493.88,
+    C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99,
+  };
 
-  // [音名, 节拍数] —— 副歌旋律
-  const MELODY = [
-    ["E4",1],["E4",1],["E4",2],
-    ["E4",1],["E4",1],["E4",2],
-    ["E4",1],["G4",1],["C4",1.5],["D4",0.5],["E4",4],
-    ["F4",1],["F4",1],["F4",1],["F4",1],
-    ["F4",1],["E4",1],["E4",1],["E4",1],
-    ["E4",1],["D4",1],["D4",1],["E4",1],
-    ["D4",1],["G4",3],
-    ["E4",1],["E4",1],["E4",2],
-    ["E4",1],["E4",1],["E4",2],
-    ["E4",1],["G4",1],["C4",1.5],["D4",0.5],["E4",4],
-    ["F4",1],["F4",1],["F4",1],["F4",1],
-    ["F4",1],["E4",1],["E4",1],["E4",1],
-    ["G4",1],["G4",1],["F4",1],["D4",1],
-    ["C4",4],
+  // 每项: [旋律音名|null, 拍数, 和弦音名数组(可选), 速度秒/拍(可选)]
+  const SONG_STEPS = [
+    // --- 《We Wish You a Merry Christmas》 ---
+    ["G4", 1, null, 0.38],
+    ["C5", 1, ["C3", "G3", "E4"], 0.38], ["C5", 0.5, null, 0.38], ["D5", 0.5, null, 0.38], ["C5", 0.5, null, 0.38], ["B4", 0.5, null, 0.38],
+    ["A4", 1, ["F2", "C3", "A3"], 0.38], ["A4", 1, ["C4", "F4"], 0.38], ["A4", 1, null, 0.38],
+    ["D5", 1, ["G2", "D3", "B3"], 0.38], ["D5", 0.5, null, 0.38], ["E5", 0.5, null, 0.38], ["D5", 0.5, null, 0.38], ["C5", 0.5, null, 0.38],
+    ["B4", 1, ["E3", "B3", "G4"], 0.38], ["G4", 1, ["G3", "D4"], 0.38], ["G4", 1, null, 0.38],
+    ["E5", 1, ["A2", "E3", "C4"], 0.38], ["E5", 0.5, null, 0.38], ["F5", 0.5, null, 0.38], ["E5", 0.5, null, 0.38], ["D5", 0.5, null, 0.38],
+    ["C5", 1, ["F2", "C3", "A3"], 0.38], ["A4", 1, ["C4", "F4"], 0.38], ["G4", 0.5, null, 0.38], ["G4", 0.5, null, 0.38],
+    ["A4", 1, ["D3", "A3", "F4"], 0.38], ["D5", 1, ["G2", "D3", "B3"], 0.38], ["B4", 1, ["F4"], 0.38],
+    ["C5", 2, ["C3", "G3", "E4"], 0.38], ["G4", 1, null, 0.38],
+
+    ["C5", 1, ["C3", "G3", "E4"], 0.38], ["C5", 1, null, 0.38], ["C5", 1, null, 0.38],
+    ["B4", 2, ["G2", "D3", "B3"], 0.38], ["B4", 1, null, 0.38],
+    ["C5", 1, ["D3", "A3", "F4"], 0.38], ["B4", 1, null, 0.38], ["A4", 1, null, 0.38],
+    ["G4", 2, ["G2", "D3", "B3"], 0.38], ["D5", 1, null, 0.38],
+    ["E5", 1, ["C3", "G3", "E4"], 0.38], ["D5", 1, null, 0.38], ["C5", 1, null, 0.38],
+    ["G5", 1, ["G2", "D3", "B3"], 0.38], ["G4", 1, null, 0.38], ["G4", 0.5, null, 0.38], ["G4", 0.5, null, 0.38],
+    ["A4", 1, ["F2", "C3", "A3"], 0.38], ["D5", 1, ["G2", "D3", "F3", "B3"], 0.38], ["B4", 1, null, 0.38],
+    ["C5", 3, ["C3", "G3", "C4", "E4"], 0.38],
+    [null, 1.5, null, 0.42],
+
+    // --- 《Silent Night · 平安夜》 ---
+    ["G4", 1.5, ["C3", "G3", "C4", "E4"], 0.46], ["A4", 0.5, null, 0.46], ["G4", 1, null, 0.46],
+    ["E4", 3, ["C3", "G3", "C4"], 0.46],
+    ["G4", 1.5, ["C3", "G3", "C4", "E4"], 0.46], ["A4", 0.5, null, 0.46], ["G4", 1, null, 0.46],
+    ["E4", 3, ["C3", "G3", "C4"], 0.46],
+    ["D5", 2, ["G2", "D3", "G3", "B3"], 0.46], ["D5", 1, null, 0.46],
+    ["B4", 3, ["G2", "D3", "F3", "G3"], 0.46],
+    ["C5", 2, ["C3", "G3", "C4", "E4"], 0.46], ["C5", 1, null, 0.46],
+    ["G4", 3, ["C3", "G3", "E4"], 0.46],
+    ["A4", 2, ["F2", "C3", "F3", "A3"], 0.46], ["A4", 1, null, 0.46],
+    ["C5", 1.5, ["F2", "C3", "A3"], 0.46], ["B4", 0.5, null, 0.46], ["A4", 1, null, 0.46],
+    ["G4", 1.5, ["C3", "G3", "C4", "E4"], 0.46], ["A4", 0.5, null, 0.46], ["G4", 1, null, 0.46],
+    ["E4", 3, ["C3", "G3", "C4"], 0.46],
+    ["A4", 2, ["F2", "C3", "F3", "A3"], 0.46], ["A4", 1, null, 0.46],
+    ["C5", 1.5, ["F2", "C3", "A3"], 0.46], ["B4", 0.5, null, 0.46], ["A4", 1, null, 0.46],
+    ["G4", 1.5, ["C3", "G3", "C4", "E4"], 0.46], ["A4", 0.5, null, 0.46], ["G4", 1, null, 0.46],
+    ["E4", 3, ["C3", "G3", "C4"], 0.46],
+    ["D5", 2, ["G2", "D3", "G3", "B3"], 0.46], ["D5", 1, null, 0.46],
+    ["F5", 1.5, ["G2", "D3", "F3", "B3"], 0.46], ["D5", 0.5, null, 0.46], ["B4", 1, null, 0.46],
+    ["C5", 3, ["C3", "G3", "C4", "E4"], 0.46],
+    ["E5", 3, ["C3", "G3", "C4"], 0.46],
+    ["C5", 1, ["C3", "G3", "E4"], 0.46], ["G4", 1, null, 0.46], ["E4", 1, null, 0.46],
+    ["G4", 1.5, ["G2", "D3", "F3", "B3"], 0.46], ["F4", 0.5, null, 0.46], ["D4", 1, null, 0.46],
+    ["C4", 4, ["C3", "G3", "C4", "E4"], 0.46],
+    [null, 2, null, 0.46],
   ];
 
-  let audioCtx = null, masterGain = null, musicOn = false, musicTimer = null;
+  let audioCtx = null, masterGain = null, musicOn = false, musicUserPaused = false;
+  let activeMusicSession = null, musicStep = 0;
 
   function ensureAudio() {
     try {
       if (!audioCtx) {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const compressor = audioCtx.createDynamicsCompressor();
+        compressor.threshold.value = -16;
+        compressor.ratio.value = 3;
+        compressor.connect(audioCtx.destination);
+
         masterGain = audioCtx.createGain();
-        masterGain.gain.value = 0.4;
-        masterGain.connect(audioCtx.destination);
-        // 回声效果，增加空间感
+        masterGain.gain.value = 0.45;
+        masterGain.connect(compressor);
+
+        // 柔和低通回声，营造温暖的雪夜八音盒空间感
         const delay = audioCtx.createDelay(1);
-        delay.delayTime.value = 0.28;
+        delay.delayTime.value = 0.34;
+        const echoFilter = audioCtx.createBiquadFilter();
+        echoFilter.type = "lowpass";
+        echoFilter.frequency.value = 2200;
         const fb = audioCtx.createGain();
-        fb.gain.value = 0.3;
+        fb.gain.value = 0.28;
+        const wet = audioCtx.createGain();
+        wet.gain.value = 0.30;
+
         masterGain.connect(delay);
-        delay.connect(fb);
+        delay.connect(echoFilter);
+        echoFilter.connect(fb);
         fb.connect(delay);
-        delay.connect(audioCtx.destination);
+        echoFilter.connect(wet);
+        wet.connect(compressor);
       }
       if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
       return true;
@@ -811,35 +863,96 @@
     }
   }
 
-  function playNote(freq, when, dur) {
-    const osc = audioCtx.createOscillator();   // 主音：三角波，铃声质感
-    const g = audioCtx.createGain();
-    osc.type = "triangle";
-    osc.frequency.value = freq;
-    g.gain.setValueAtTime(0.0001, when);
-    g.gain.exponentialRampToValueAtTime(0.55, when + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-    osc.connect(g); g.connect(masterGain);
-    osc.start(when); osc.stop(when + dur + 0.05);
-
-    const sub = audioCtx.createOscillator();   // 低八度衬底，增加厚度
-    const sg = audioCtx.createGain();
-    sub.type = "sine";
-    sub.frequency.value = freq / 2;
-    sg.gain.setValueAtTime(0.0001, when);
-    sg.gain.exponentialRampToValueAtTime(0.18, when + 0.02);
-    sg.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-    sub.connect(sg); sg.connect(masterGain);
-    sub.start(when); sub.stop(when + dur + 0.05);
+  function trackOsc(session, osc, stopAt) {
+    session.nodes.add(osc);
+    osc.onended = () => {
+      session.nodes.delete(osc);
+      try { osc.disconnect(); } catch {}
+    };
+    osc.stop(stopAt);
   }
 
-  function scheduleLoop() {
-    let t = audioCtx.currentTime + 0.15;
-    for (const [name, beats] of MELODY) {
-      playNote(FREQ[name], t, beats * BEAT * 0.9);
-      t += beats * BEAT;
+  // 主旋律：清澈温暖的八音盒 / 钢片琴音色（基音 + 柔和高次泛音）
+  function playBell(session, freq, when, dur) {
+    const decay = Math.max(0.45, dur * 1.35);
+    const partials = [
+      { mult: 1, gain: 0.42, tail: decay },
+      { mult: 2, gain: 0.14, tail: decay * 0.65 },
+      { mult: 3, gain: 0.04, tail: Math.min(0.32, decay * 0.35) },
+    ];
+    for (const p of partials) {
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq * p.mult, when);
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.linearRampToValueAtTime(p.gain, when + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + p.tail);
+      osc.connect(g);
+      g.connect(session.bus);
+      osc.start(when);
+      trackOsc(session, osc, when + p.tail + 0.04);
     }
-    musicTimer = setTimeout(scheduleLoop, (t - audioCtx.currentTime) * 1000);
+  }
+
+  // 伴奏：竖琴分解和弦（低通滤波三角波，轻柔托底）
+  function playChord(session, notes, when, dur) {
+    const tail = Math.max(0.8, dur * 1.6);
+    notes.forEach((name, idx) => {
+      const freq = NOTE_FREQ[name];
+      if (!freq) return;
+      const start = when + idx * 0.045;
+      const osc = audioCtx.createOscillator();
+      const filter = audioCtx.createBiquadFilter();
+      const g = audioCtx.createGain();
+      osc.type = idx === 0 ? "sine" : "triangle";
+      osc.frequency.setValueAtTime(freq, start);
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(idx === 0 ? 600 : 1350, start);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(idx === 0 ? 0.16 : 0.085, start + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + tail);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(session.bus);
+      osc.start(start);
+      trackOsc(session, osc, start + tail + 0.04);
+    });
+  }
+
+  // 短前瞻调度器：每次只排程未来 0.28 秒内的音符，暂停时可立即截断且绝不重叠
+  function tickMusic(session) {
+    if (activeMusicSession !== session || !musicOn || !audioCtx) return;
+    const horizon = audioCtx.currentTime + 0.28;
+    while (session.nextTime < horizon) {
+      const [note, beats, chord, beatSec] = SONG_STEPS[musicStep];
+      const dur = beats * beatSec;
+      if (note && NOTE_FREQ[note]) playBell(session, NOTE_FREQ[note], session.nextTime, dur);
+      if (chord) playChord(session, chord, session.nextTime, dur);
+      session.nextTime += dur;
+      musicStep = (musicStep + 1) % SONG_STEPS.length;
+    }
+    session.timer = setTimeout(() => tickMusic(session), 80);
+  }
+
+  function teardownSession(session) {
+    if (!session) return;
+    clearTimeout(session.timer);
+    session.timer = null;
+    if (audioCtx) {
+      const now = audioCtx.currentTime;
+      session.bus.gain.cancelScheduledValues(now);
+      session.bus.gain.setValueAtTime(Math.max(0.0001, session.bus.gain.value), now);
+      session.bus.gain.linearRampToValueAtTime(0.0001, now + 0.08);
+    }
+    setTimeout(() => {
+      for (const osc of session.nodes) {
+        try { osc.stop(); } catch {}
+        try { osc.disconnect(); } catch {}
+      }
+      session.nodes.clear();
+      try { session.bus.disconnect(); } catch {}
+    }, 110);
   }
 
   const musicBtn = document.getElementById("musicBtn");
@@ -847,23 +960,35 @@
   function startMusic() {
     if (musicOn) return;
     if (!ensureAudio()) return;   // 音频不可用时静默跳过，不抛异常
+    if (activeMusicSession) teardownSession(activeMusicSession);
     musicOn = true;
-    masterGain.gain.cancelScheduledValues(audioCtx.currentTime);
-    masterGain.gain.linearRampToValueAtTime(0.4, audioCtx.currentTime + 0.3);
+    const bus = audioCtx.createGain();
+    const now = audioCtx.currentTime;
+    bus.gain.setValueAtTime(0.0001, now);
+    bus.gain.linearRampToValueAtTime(1, now + 0.12);
+    bus.connect(masterGain);
+    const session = { bus, nodes: new Set(), timer: null, nextTime: now + 0.06 };
+    activeMusicSession = session;
     musicBtn.textContent = "⏸ 暂停音乐";
-    scheduleLoop();
+    tickMusic(session);
   }
 
   function stopMusic() {
-    if (!musicOn || !audioCtx) return;
+    if (!musicOn) return;
     musicOn = false;
-    clearTimeout(musicTimer);
-    masterGain.gain.cancelScheduledValues(audioCtx.currentTime);
-    masterGain.gain.linearRampToValueAtTime(0.0001, audioCtx.currentTime + 0.2);
+    const session = activeMusicSession;
+    activeMusicSession = null;
+    teardownSession(session);
     musicBtn.textContent = "🎵 播放音乐";
   }
 
   musicBtn.addEventListener("click", (e) => {
     e.stopPropagation();
-    musicOn ? stopMusic() : startMusic();
+    if (musicOn) {
+      musicUserPaused = true;
+      stopMusic();
+    } else {
+      musicUserPaused = false;
+      startMusic();
+    }
   });
